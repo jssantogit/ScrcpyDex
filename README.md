@@ -50,15 +50,8 @@
 ## Prerequisites & System Requirements
 
 1. **Operating System:** **Windows 10** (1607+) / **Windows 11** (64-bit) or **Linux** (`x64`, tested on Ubuntu). Windows 7 and 8.1 are not supported (`.NET 8` requirement).
-2. **Official `scrcpy` (>= 2.4) & `adb`:** Required for `--display-id` and `--mouse=uhid` support. **Optional gamepad forwarding requires scrcpy >= 3.1 for reliable game compatibility.** On Windows, the official `scrcpy` package **already includes `adb.exe`** in the same directory:
-   ```powershell
-   # Windows (WinGet)
-   winget install Genymobile.scrcpy
-
-   # Windows (Scoop)
-   scoop install scrcpy
-   ```
-   *(Alternatively, extract the official archive from [Genymobile/scrcpy Releases](https://github.com/Genymobile/scrcpy/releases) and add it to `PATH`, or select the executables manually in Settings.)*
+2. **Windows release ZIP:** Bundles the official `scrcpy 5.0.1` runtime and `adb.exe` under the `scrcpy/` directory. No separate scrcpy or ADB installation is required when using the bundled copy. The package builder verifies the official archive SHA-256 before including it. A custom path selected in Settings still takes precedence.
+   **Linux:** Install official `scrcpy` (>= 2.4) and ADB from your distribution or the [Genymobile/scrcpy Releases](https://github.com/Genymobile/scrcpy/releases). Optional gamepad forwarding requires scrcpy >= 3.1 for reliable game compatibility.
 3. **Developer Options Enabled on Phone:** Enable **USB debugging** (for wired connection or USB-to-Wi-Fi switch) or **Wireless debugging** (to pair directly via QR Code).
 
 ---
@@ -66,7 +59,7 @@
 ## How to Use Samsung DeX on Windows & Linux (Quick Start)
 
 1. Download and extract the latest release archive for Windows or Linux from [GitHub Releases](https://github.com/Aureliano021/ScrcpyDex/releases).
-2. Ensure **`adb`** and **`scrcpy` (>= 2.4)** are installed.
+2. On Windows, the release ZIP already includes **scrcpy 5.0.1 and ADB**. On Linux, ensure **`scrcpy` (>= 2.4)** and **ADB** are installed.
 3. Launch **`ScrcpyDex.App.exe`** (Windows) or **`./ScrcpyDex.App`** (Linux).
 4. **Connect your phone:**
    * **Via USB:** Plug in the USB cable with **USB debugging** enabled and accept the authorization prompt on the phone *(optional: click the Wi-Fi button next to Rescan to switch to wireless)*.
