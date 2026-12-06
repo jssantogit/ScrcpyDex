@@ -2051,7 +2051,7 @@ namespace ScrcpyDex.App.ViewModels
                     if (!ScrcpyPathResolver.IsGamepadVersionSupported(gamepadScrcpyVersion))
                     {
                         string detectedVersion = gamepadScrcpyVersion?.ToString() ?? "unknown";
-                        string message = $"Gamepad forwarding requires scrcpy 2.7 or later. Detected version: {detectedVersion}. Update scrcpy and try again.";
+                        string message = $"Gamepad forwarding requires scrcpy 3.1 or later for game compatibility. Detected version: {detectedVersion}. Update scrcpy and try again.";
                         await Dispatcher.UIThread.InvokeAsync(() =>
                         {
                             LastSessionError = message;
