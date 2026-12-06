@@ -284,7 +284,10 @@ namespace ScrcpyDex.Core.Tests
                 ForwardGamepad = true
             };
 
-            ScrcpyDeXSettings settings = ScrcpyExecutionService.MapConfigToSettings(config);
+            const string scrcpyPath = "/opt/scrcpy-5.0.1/scrcpy";
+            const string adbPath = "/opt/scrcpy-5.0.1/adb";
+
+            ScrcpyDeXSettings settings = ScrcpyExecutionService.MapConfigToSettings(config, scrcpyPath, adbPath);
 
             Assert.NotNull(settings);
             Assert.NotNull(settings.Display);
@@ -309,6 +312,10 @@ namespace ScrcpyDex.Core.Tests
             Assert.NotNull(settings.Device);
             Assert.True(settings.Device.TurnScreenOff);
             Assert.True(settings.Device.StayAwake);
+
+            Assert.NotNull(settings.Paths);
+            Assert.Equal(scrcpyPath, settings.Paths.ScrcpyPath);
+            Assert.Equal(adbPath, settings.Paths.AdbPath);
         }
 
         [Fact]
