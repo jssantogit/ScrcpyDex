@@ -2170,7 +2170,14 @@ namespace ScrcpyDex.App.ViewModels
                     RenderDriver = renderDriver
                 };
 
-                bool execOk = await _executionService.StartAsync(displayConfig, SelectedDevice.Serial, effectiveDisplayId).ConfigureAwait(false);
+                // Carry the exact executable checked before DeX activation into the launch settings.
+                // This prevents the service from resolving a different (older) PATH installation.
+                ScrcpyDeXSettings launchSettings = ScrcpyExecutionService.MapConfigToSettings(
+                    displayConfig,
+                    ScrcpyPath,
+                    AdbPath);
+
+                bool execOk = await _executionService.StartAsync(launchSettings, SelectedDevice.Serial, effectiveDisplayId).ConfigureAwait(false);
                 if (!execOk)
                 {
                     string errMsg = "scrcpy launch failed or exited prematurely.";
