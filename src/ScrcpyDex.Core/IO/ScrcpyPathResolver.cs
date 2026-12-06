@@ -850,6 +850,14 @@ namespace ScrcpyDex.Core.IO
         }
 
         /// <summary>
+        /// Gamepad UHID forwarding was introduced in scrcpy 2.7.
+        /// </summary>
+        public static bool IsGamepadVersionSupported(Version? version)
+        {
+            return version != null && version >= new Version(2, 7);
+        }
+
+        /// <summary>
         /// Locates the application workspace root directory.
         /// </summary>
         public static string ResolveAppRootDir()
