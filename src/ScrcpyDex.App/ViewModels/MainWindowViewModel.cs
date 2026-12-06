@@ -2039,6 +2039,30 @@ namespace ScrcpyDex.App.ViewModels
                     }
                 });
 
+                // Validate gamepad support before activating DeX. If the installed scrcpy is too old,
+                // fail here instead of allocating a Samsung virtual display that cannot be used.
+                if (ForwardGamepad)
+                {
+                    bool scrcpyResolved = ScrcpyPathResolver.TryResolveScrcpyExecutable(out string gamepadScrcpyPath, ScrcpyPath);
+                    Version? gamepadScrcpyVersion = scrcpyResolved
+                        ? ScrcpyPathResolver.QueryScrcpyVersion(gamepadScrcpyPath)
+                        : null;
+
+                    if (!ScrcpyPathResolver.IsGamepadVersionSupported(gamepadScrcpyVersion))
+                    {
+                        string detectedVersion = gamepadScrcpyVersion?.ToString() ?? "unknown";
+                        string message = $"Gamepad forwarding requires scrcpy 2.7 or later. Detected version: {detectedVersion}. Update scrcpy and try again.";
+                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        {
+                            LastSessionError = message;
+                            IsCriticalErrorDismissed = false;
+                            SessionStatusText = message;
+                            LogEntries.Push(new ProcessLogEntry(DateTime.Now, message, true));
+                        });
+                        return;
+                    }
+                }
+
                 await SaveCurrentSettingsAsync().ConfigureAwait(false);
 
                 if (_stateMachine.CurrentState == SessionState.Error || _stateMachine.CurrentState == SessionState.Teardown)
