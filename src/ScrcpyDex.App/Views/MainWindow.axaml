@@ -826,6 +826,23 @@
                                             </StackPanel>
                                         </Button>
                                     </Grid>
+
+                                    <!-- Reset custom paths to bundled scrcpy / automatic system detection -->
+                                    <Grid ColumnDefinitions="*, Auto" ColumnSpacing="8">
+                                        <TextBlock Text="Use bundled scrcpy / automatic tool detection"
+                                                   FontSize="9.5"
+                                                   Foreground="#86868B"
+                                                   VerticalAlignment="Center" />
+                                        <Button Grid.Column="1"
+                                                Classes="pill-button"
+                                                Command="{Binding ResetToolPathsCommand}"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding [Ui_AutoDetectPath], Source={x:Static loc:LocalizationManager.Instance}}"
+                                                       FontSize="9.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#D0D0D7" />
+                                        </Button>
+                                    </Grid>
                                 </StackPanel>
                             </Border>
 
