@@ -145,6 +145,19 @@ namespace ScrcpyDex.Services
                 throw new FileNotFoundException($"scrcpy executable not found at '{scrcpyPath}'. Please verify installation.", scrcpyPath);
             }
 
+            // Gamepad forwarding was introduced in scrcpy 2.7. Validate only when requested
+            // so existing users can continue using older supported scrcpy versions.
+            if (settings.Input?.ForwardGamepad == true)
+            {
+                Version? scrcpyVersion = ScrcpyPathResolver.QueryScrcpyVersion(scrcpyPath);
+                if (!ScrcpyPathResolver.IsGamepadVersionSupported(scrcpyVersion))
+                {
+                    string detectedVersion = scrcpyVersion?.ToString() ?? "unknown";
+                    throw new InvalidOperationException(
+                        $"Gamepad forwarding requires scrcpy 2.7 or later. Detected version: {detectedVersion}. Update scrcpy and try again.");
+                }
+            }
+
             // Resolve or query DeX display ID if not provided
             int? effectiveDisplayId = displayId;
             if (!effectiveDisplayId.HasValue && !string.IsNullOrWhiteSpace(serial) && _adbService != null)
@@ -444,6 +457,12 @@ namespace ScrcpyDex.Services
                 args.Add("--keyboard=uhid");
             }
 
+            // Physical gamepad forwarding (UHID)
+            if (settings.Input?.ForwardGamepad == true)
+            {
+                args.Add("--gamepad=uhid");
+            }
+
             // Window mode
             string windowMode = settings.Display?.WindowMode?.ToLowerInvariant() ?? "normal";
             if (windowMode == "fullscreen")
@@ -651,7 +670,8 @@ namespace ScrcpyDex.Services
                 {
                     MouseDriver = config.MouseDriver,
                     ReleaseKey = config.ReleaseKey,
-                    ForwardShortcuts = config.ForwardShortcuts
+                    ForwardShortcuts = config.ForwardShortcuts,
+                    ForwardGamepad = config.ForwardGamepad
                 },
                 Device = new DeviceSection
                 {
