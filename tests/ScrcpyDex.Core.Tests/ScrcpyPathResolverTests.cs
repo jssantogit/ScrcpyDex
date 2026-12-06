@@ -72,9 +72,10 @@ namespace ScrcpyDex.Core.Tests
         }
 
         [Theory]
-        [InlineData("2.6.1", false)]
-        [InlineData("2.7", true)]
-        [InlineData("2.7.0", true)]
+        [InlineData("2.7", false)]
+        [InlineData("3.0.2", false)]
+        [InlineData("3.1", true)]
+        [InlineData("3.1.0", true)]
         [InlineData("5.0.1", true)]
         public void IsGamepadVersionSupported_EvaluatesMinimumVersionCorrectly(string versionString, bool expected)
         {
