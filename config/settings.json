@@ -19,7 +19,8 @@
   "input": {
     "mouseDriver": "uhid",
     "releaseKey": "LeftAlt",
-    "forwardShortcuts": false
+    "forwardShortcuts": false,
+    "forwardGamepad": false
   },
   "device": {
     "turnScreenOff": false,
