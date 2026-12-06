@@ -72,8 +72,8 @@ try {
         throw "dotnet publish failed with exit code $LASTEXITCODE"
     }
 
-    Write-Host "[2/5] Downloading and verifying official scrcpy $ScrcpyVersion..." -ForegroundColor Yellow
     $ScrcpyVersion = "5.0.1"
+    Write-Host "[2/5] Downloading and verifying official scrcpy $ScrcpyVersion..." -ForegroundColor Yellow
     $ScrcpyArchiveUrl = "https://github.com/Genymobile/scrcpy/releases/download/v$ScrcpyVersion/scrcpy-win64-v$ScrcpyVersion.zip"
     $ScrcpyArchiveSha256 = "b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5"
     $ScrcpyArchive = Join-Path $stageDir "scrcpy-win64-v$ScrcpyVersion.zip"
@@ -206,6 +206,28 @@ try {
     $zipPath = Join-Path $OutputDir $zipName
     if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
     Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -CompressionLevel Optimal
+
+    # Verify the final ZIP retains the complete bundled runtime in the path used by ScrcpyPathResolver.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zipArchive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+    try {
+        $zipEntries = @($zipArchive.Entries | ForEach-Object { $_.FullName.Replace("\", "/") })
+        foreach ($requiredEntry in @(
+            "scrcpy/scrcpy.exe",
+            "scrcpy/scrcpy-server",
+            "scrcpy/adb.exe",
+            "scrcpy/LICENSE",
+            "scrcpy/scrcpy-version.txt"
+        )) {
+            if ($zipEntries -notcontains $requiredEntry) {
+                throw "Release ZIP is missing required bundled scrcpy entry '$requiredEntry'."
+            }
+        }
+    }
+    finally {
+        $zipArchive.Dispose()
+    }
+    Write-Host "Verified bundled scrcpy runtime inside release ZIP." -ForegroundColor Green
 
     Write-Host "[5/5] Calculating SHA-256 checksums..." -ForegroundColor Yellow
     $hashFiles = @(
