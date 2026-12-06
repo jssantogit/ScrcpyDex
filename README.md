@@ -35,6 +35,7 @@
 * **USB & Wireless Connection (QR Code / One-Click Wi-Fi):** Connect over a standard **USB cable**, pair wirelessly by scanning the **in-app QR Code** (Android 11+ Wireless Debugging with TLS), or switch an active USB connection to **Wi-Fi** in one click.
 * **Alternative to Discontinued Samsung DeX for PC:** Launches the native Samsung DeX virtual desktop over ADB and streams it with low latency via `scrcpy`.
 * **In-App Settings:** Configure display resolution (including custom dimensions), DPI, frame rate (FPS), bitrate, video codec (`H.264` / `H.265`), render driver, audio/input options, and custom `scrcpy`/`adb` paths.
+* **Physical Gamepad Forwarding (UHID):** Forward controllers connected to the computer directly to Android as physical HID gamepads (requires `scrcpy >= 2.7` when enabled).
 * **Multi-Language Support:** Localized across 6 languages with instant switching (`English`, `Português (BR)`, `Español`, `Deutsch`, `Français`, `简体中文`).
 
 ---
@@ -49,7 +50,7 @@
 ## Prerequisites & System Requirements
 
 1. **Operating System:** **Windows 10** (1607+) / **Windows 11** (64-bit) or **Linux** (`x64`, tested on Ubuntu). Windows 7 and 8.1 are not supported (`.NET 8` requirement).
-2. **Official `scrcpy` (>= 2.4) & `adb`:** Required for `--display-id` and `--mouse=uhid` support. On Windows, the official `scrcpy` package **already includes `adb.exe`** in the same directory:
+2. **Official `scrcpy` (>= 2.4) & `adb`:** Required for `--display-id` and `--mouse=uhid` support. **Optional gamepad forwarding requires scrcpy >= 2.7.** On Windows, the official `scrcpy` package **already includes `adb.exe`** in the same directory:
    ```powershell
    # Windows (WinGet)
    winget install Genymobile.scrcpy
