@@ -70,7 +70,7 @@ namespace ScrcpyDex.Cli.Commands
                 !ScrcpyPathResolver.IsGamepadVersionSupported(scrcpyVersion))
             {
                 string detectedVersion = scrcpyVersion?.ToString() ?? "unknown";
-                AnsiConsole.Error($"Gamepad forwarding requires scrcpy 2.7 or later. Detected version: {detectedVersion}. Update scrcpy and try again.");
+                AnsiConsole.Error($"Gamepad forwarding requires scrcpy 3.1 or later for game compatibility. Detected version: {detectedVersion}. Update scrcpy and try again.");
                 return 1;
             }
 
