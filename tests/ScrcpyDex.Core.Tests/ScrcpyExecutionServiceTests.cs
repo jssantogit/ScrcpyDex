@@ -14,6 +14,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using ScrcpyDex.Core.Configuration;
 using ScrcpyDex.Models;
 using ScrcpyDex.Services;
@@ -23,6 +24,37 @@ namespace ScrcpyDex.Core.Tests
 {
     public class ScrcpyExecutionServiceTests
     {
+        [Fact]
+        public void ForwardGamepad_JsonRoundTrip_PreservesEnabledValue()
+        {
+            var settings = new ScrcpyDeXSettings();
+            settings.Input.ForwardGamepad = true;
+
+            string json = JsonSerializer.Serialize(settings);
+            ScrcpyDeXSettings? restored = JsonSerializer.Deserialize<ScrcpyDeXSettings>(json);
+
+            Assert.NotNull(restored);
+            Assert.True(restored.Input.ForwardGamepad);
+        }
+
+        [Fact]
+        public void ForwardGamepad_LegacySettingsWithoutProperty_DefaultsToDisabled()
+        {
+            const string json = """
+                {
+                    "input": {
+                        "mouseDriver": "uhid",
+                        "releaseKey": "LeftAlt"
+                    }
+                }
+                """;
+
+            ScrcpyDeXSettings? restored = JsonSerializer.Deserialize<ScrcpyDeXSettings>(json);
+
+            Assert.NotNull(restored);
+            Assert.False(restored.Input.ForwardGamepad);
+        }
+
         [Fact]
         public void BuildArgumentsList_IncludesUhidMouseDriverByDefault()
         {
