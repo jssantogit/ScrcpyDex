@@ -71,6 +71,24 @@ namespace ScrcpyDex.Core.Tests
             Assert.False(isSupported);
         }
 
+        [Theory]
+        [InlineData("2.6.1", false)]
+        [InlineData("2.7", true)]
+        [InlineData("2.7.0", true)]
+        [InlineData("5.0.1", true)]
+        public void IsGamepadVersionSupported_EvaluatesMinimumVersionCorrectly(string versionString, bool expected)
+        {
+            bool isSupported = ScrcpyPathResolver.IsGamepadVersionSupported(new Version(versionString));
+
+            Assert.Equal(expected, isSupported);
+        }
+
+        [Fact]
+        public void IsGamepadVersionSupported_WithNullVersion_ReturnsFalse()
+        {
+            Assert.False(ScrcpyPathResolver.IsGamepadVersionSupported(null));
+        }
+
         [Fact]
         public void TryResolveAdbExecutable_WithSiblingAdbNextToScrcpy_ResolvesSiblingAdb()
         {
