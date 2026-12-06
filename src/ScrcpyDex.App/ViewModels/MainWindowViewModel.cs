@@ -509,6 +509,9 @@ namespace ScrcpyDex.App.ViewModels
         private bool _forwardShortcuts = false;
 
         [ObservableProperty]
+        private bool _forwardGamepad = false;
+
+        [ObservableProperty]
         private bool _stayAwake = false;
 
         [ObservableProperty]
@@ -905,6 +908,7 @@ namespace ScrcpyDex.App.ViewModels
                 _ => AvailableInputModes[0]
             };
             ForwardShortcuts = settings.Input.ForwardShortcuts;
+            ForwardGamepad = settings.Input.ForwardGamepad;
             StayAwake = settings.Device.StayAwake;
             TurnScreenOff = settings.Device.TurnScreenOff;
             LowLatencyAudio = settings.Audio.Enabled;
@@ -997,6 +1001,7 @@ namespace ScrcpyDex.App.ViewModels
                 settings.Display = BuildDisplaySection();
                 settings.Input.MouseDriver = ResolveEffectiveMouseDriver();
                 settings.Input.ForwardShortcuts = ForwardShortcuts;
+                settings.Input.ForwardGamepad = ForwardGamepad;
                 settings.Audio.Enabled = LowLatencyAudio;
                 settings.Device.StayAwake = StayAwake;
                 settings.Device.TurnScreenOff = TurnScreenOff;
@@ -1301,6 +1306,7 @@ namespace ScrcpyDex.App.ViewModels
             string mouseDriver = ResolveEffectiveMouseDriver();
             string mouseParam = mouseDriver == "disabled" ? "--no-mouse " : $"--mouse={mouseDriver} ";
             string kbdParam = ForwardShortcuts ? "--keyboard=uhid " : "";
+            string gamepadParam = ForwardGamepad ? "--gamepad=uhid " : "";
             string fsParam = Fullscreen ? "--fullscreen " : "";
 
             string effectiveDriver = ResolveEffectiveRenderDriver();
@@ -1308,7 +1314,7 @@ namespace ScrcpyDex.App.ViewModels
                 ? ""
                 : $"--render-driver={(effectiveDriver == "auto" ? "opengl" : effectiveDriver)} ";
 
-            return $"scrcpy {targetSerial}--video-codec={SelectedCodec} {resParam}-b {BitrateMbps}M --max-fps={SelectedFps} {driverParam}{mouseParam}{kbdParam}{screenOffParam}{stayAwakeParam}{fsParam}{recParam}--window-title=\"ScrcpyDeX\"".Replace("  ", " ").Trim();
+            return $"scrcpy {targetSerial}--video-codec={SelectedCodec} {resParam}-b {BitrateMbps}M --max-fps={SelectedFps} {driverParam}{mouseParam}{kbdParam}{gamepadParam}{screenOffParam}{stayAwakeParam}{fsParam}{recParam}--window-title=\"ScrcpyDeX\"".Replace("  ", " ").Trim();
         }
 
         private string ResolveEffectiveRenderDriver()
@@ -2135,6 +2141,7 @@ namespace ScrcpyDex.App.ViewModels
                     TurnScreenOff = TurnScreenOff,
                     RecordFile = recordFile,
                     ForwardShortcuts = ForwardShortcuts,
+                    ForwardGamepad = ForwardGamepad,
                     AudioEnabled = LowLatencyAudio && !SelectedAudioCodec.Equals("Disabled", StringComparison.OrdinalIgnoreCase),
                     RenderDriver = renderDriver
                 };
