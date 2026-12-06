@@ -644,7 +644,10 @@ namespace ScrcpyDex.Services
             return 1920;
         }
 
-        public static ScrcpyDeXSettings MapConfigToSettings(DisplayConfig config)
+        public static ScrcpyDeXSettings MapConfigToSettings(
+            DisplayConfig config,
+            string? scrcpyPath = null,
+            string? adbPath = null)
         {
             return new ScrcpyDeXSettings
             {
@@ -677,6 +680,11 @@ namespace ScrcpyDex.Services
                 {
                     TurnScreenOff = config.TurnScreenOff,
                     StayAwake = config.StayAwake
+                },
+                Paths = new PathsSection
+                {
+                    ScrcpyPath = scrcpyPath,
+                    AdbPath = adbPath
                 }
             };
         }
