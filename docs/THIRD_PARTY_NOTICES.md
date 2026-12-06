@@ -9,6 +9,7 @@ This project incorporates dependencies, build tools, or interfaces with external
 | Component | Upstream Author / Project | License | Distribution Model in ScrcpyDeX |
 | :--- | :--- | :--- | :--- |
 | **`scrcpy`** | Genymobile / Romain Vimont | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | **Windows release:** Official, unmodified v5.0.1 archive bundled under `scrcpy/`; upstream license retained. **Linux:** External system dependency. Invoked as a separate OS process. |
+| **Android Debug Bridge (`adb.exe`)** | Google LLC / Android Open Source Project | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | **Windows release:** Bundled as part of the official scrcpy v5.0.1 archive. **Linux:** External system dependency, normally supplied by Android platform-tools. |
 | **Android SDK (`android.jar`, `d8`)** | Google LLC / AOSP | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) / Android SDK Terms | **Build-Time Dependency:** Public API stubs (`android.jar`) and `d8` dex compiler used during build. Not bundled in repository. |
 | **`Avalonia UI`** | Avalonia Community / .NET Foundation | [MIT](https://opensource.org/licenses/MIT) | **Compiled Dependency:** Cross-platform XAML GUI framework for Linux and Windows. Bundled into `ScrcpyDex.App`. |
 | **`CommunityToolkit.Mvvm`** | .NET Foundation and Contributors | [MIT](https://opensource.org/licenses/MIT) | **Compiled Dependency:** High-performance MVVM library. Bundled into `ScrcpyDex.App` and `ScrcpyDex.Cli`. |
