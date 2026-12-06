@@ -145,8 +145,8 @@ namespace ScrcpyDex.Services
                 throw new FileNotFoundException($"scrcpy executable not found at '{scrcpyPath}'. Please verify installation.", scrcpyPath);
             }
 
-            // Gamepad forwarding was introduced in scrcpy 2.7. Validate only when requested
-            // so existing users can continue using older supported scrcpy versions.
+            // Gamepad compatibility with Android games was substantially fixed in scrcpy 3.1.
+            // Validate only when requested so other users can keep older supported scrcpy versions.
             if (settings.Input?.ForwardGamepad == true)
             {
                 Version? scrcpyVersion = ScrcpyPathResolver.QueryScrcpyVersion(scrcpyPath);
@@ -154,7 +154,7 @@ namespace ScrcpyDex.Services
                 {
                     string detectedVersion = scrcpyVersion?.ToString() ?? "unknown";
                     throw new InvalidOperationException(
-                        $"Gamepad forwarding requires scrcpy 2.7 or later. Detected version: {detectedVersion}. Update scrcpy and try again.");
+                        $"Gamepad forwarding requires scrcpy 3.1 or later for game compatibility. Detected version: {detectedVersion}. Update scrcpy and try again.");
                 }
             }
 
