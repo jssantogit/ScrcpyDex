@@ -2234,6 +2234,21 @@ namespace ScrcpyDex.App.ViewModels
         }
 
         [RelayCommand]
+        public async Task ResetToolPathsAsync()
+        {
+            ScrcpyPath = null;
+            AdbPath = null;
+
+            await VerifyScrcpyExecutableAsync().ConfigureAwait(false);
+            await SaveCurrentSettingsAsync().ConfigureAwait(false);
+
+            LogEntries.Push(new ProcessLogEntry(
+                DateTime.Now,
+                "Tool paths reset to automatic detection.",
+                false));
+        }
+
+        [RelayCommand]
         public Task BrowseScrcpyPathAsync() =>
             BrowseExecutablePathAsync(
                 title: "Select scrcpy Executable",
