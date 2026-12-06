@@ -828,11 +828,7 @@
                                     </Grid>
 
                                     <!-- Reset custom paths to bundled scrcpy / automatic system detection -->
-                                    <Grid ColumnDefinitions="*, Auto" ColumnSpacing="8">
-                                        <TextBlock Text="Use bundled scrcpy / automatic tool detection"
-                                                   FontSize="9.5"
-                                                   Foreground="#86868B"
-                                                   VerticalAlignment="Center" />
+                                    <Grid ColumnDefinitions="*, Auto">
                                         <Button Grid.Column="1"
                                                 Classes="pill-button"
                                                 Command="{Binding ResetToolPathsCommand}"
