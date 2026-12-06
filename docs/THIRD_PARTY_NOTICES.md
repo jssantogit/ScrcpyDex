@@ -8,7 +8,7 @@ This project incorporates dependencies, build tools, or interfaces with external
 
 | Component | Upstream Author / Project | License | Distribution Model in ScrcpyDeX |
 | :--- | :--- | :--- | :--- |
-| **`scrcpy`** | Genymobile / Romain Vimont | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | **Windows release:** Official, unmodified v5.0.1 archive bundled under `scrcpy/`; upstream license retained. **Linux:** External system dependency. Invoked as a separate OS process. |
+| **`scrcpy`** | Genymobile / Romain Vimont | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | **Windows release:** Official v5.0.1 runtime files extracted under `scrcpy/`; upstream binaries remain unchanged and the upstream license is included. **Linux:** External system dependency. Invoked as a separate OS process. |
 | **Android Debug Bridge (`adb.exe`)** | Google LLC / Android Open Source Project | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | **Windows release:** Bundled as part of the official scrcpy v5.0.1 archive. **Linux:** External system dependency, normally supplied by Android platform-tools. |
 | **Android SDK (`android.jar`, `d8`)** | Google LLC / AOSP | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) / Android SDK Terms | **Build-Time Dependency:** Public API stubs (`android.jar`) and `d8` dex compiler used during build. Not bundled in repository. |
 | **`Avalonia UI`** | Avalonia Community / .NET Foundation | [MIT](https://opensource.org/licenses/MIT) | **Compiled Dependency:** Cross-platform XAML GUI framework for Linux and Windows. Bundled into `ScrcpyDex.App`. |
@@ -29,7 +29,7 @@ This project incorporates dependencies, build tools, or interfaces with external
 * **License:** Apache License, Version 2.0
 * **Official Windows archive:** [scrcpy-win64-v5.0.1.zip](https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-win64-v5.0.1.zip)
 * **Archive SHA-256:** `b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5`
-* **Usage in ScrcpyDeX:** The Windows release package contains the unmodified official upstream archive under `scrcpy/`. The packaging script verifies its SHA-256, preserves the upstream runtime files, and ensures an upstream `LICENSE` file is present. ScrcpyDeX launches `scrcpy.exe` as a separate host process with command-line options (`--display-id=<ID> --mouse=uhid --gamepad=uhid` when enabled); no scrcpy source code is modified or linked into ScrcpyDeX. Linux packages continue to rely on a system-installed scrcpy.
+* **Usage in ScrcpyDeX:** The Windows release package contains the unmodified runtime files extracted from the official upstream v5.0.1 ZIP under `scrcpy/`. The packaging script verifies the original archive SHA-256, preserves the upstream binaries, and ensures an upstream `LICENSE` file is present; it also adds a small version/source manifest. ScrcpyDeX launches `scrcpy.exe` as a separate host process with command-line options (`--display-id=<ID> --mouse=uhid --gamepad=uhid` when enabled); no scrcpy source code is modified or linked into ScrcpyDeX. Linux packages continue to rely on a system-installed scrcpy.
 
 ---
 
