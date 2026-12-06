@@ -50,7 +50,7 @@
 ## Prerequisites & System Requirements
 
 1. **Operating System:** **Windows 10** (1607+) / **Windows 11** (64-bit) or **Linux** (`x64`, tested on Ubuntu). Windows 7 and 8.1 are not supported (`.NET 8` requirement).
-2. **Windows release ZIP:** Bundles the official `scrcpy 5.0.1` runtime and `adb.exe` under the `scrcpy/` directory. No separate scrcpy or ADB installation is required when using the bundled copy. The package builder verifies the official archive SHA-256 before including it. A custom path selected in Settings still takes precedence.
+2. **Windows release ZIP:** Bundles the official `scrcpy 5.0.1` runtime and `adb.exe` under the `scrcpy/` directory. No separate scrcpy or ADB installation is required when using the bundled copy. The package builder verifies the official archive SHA-256 before including it. A custom path selected in Settings still takes precedence; use the **Auto-detect** button below the tool paths to switch an existing profile back to the bundled runtime.
    **Linux:** Install official `scrcpy` (>= 2.4) and ADB from your distribution or the [Genymobile/scrcpy Releases](https://github.com/Genymobile/scrcpy/releases). Optional gamepad forwarding requires scrcpy >= 3.1 for reliable game compatibility.
 3. **Developer Options Enabled on Phone:** Enable **USB debugging** (for wired connection or USB-to-Wi-Fi switch) or **Wireless debugging** (to pair directly via QR Code).
 
