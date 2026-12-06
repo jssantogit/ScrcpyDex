@@ -65,6 +65,15 @@ namespace ScrcpyDex.Cli.Commands
                 AnsiConsole.Warning("Older versions lack --mouse=uhid and --display-id flags and may not stream DeX properly.");
             }
 
+            // Gamepad support must be checked before allocating the Samsung DeX virtual display.
+            if (settings.Input?.ForwardGamepad == true &&
+                !ScrcpyPathResolver.IsGamepadVersionSupported(scrcpyVersion))
+            {
+                string detectedVersion = scrcpyVersion?.ToString() ?? "unknown";
+                AnsiConsole.Error($"Gamepad forwarding requires scrcpy 2.7 or later. Detected version: {detectedVersion}. Update scrcpy and try again.");
+                return 1;
+            }
+
             // 2. Select target device
             string? serial = options.Serial;
             if (string.IsNullOrWhiteSpace(serial))
