@@ -70,7 +70,7 @@
       "properties": {
         "mouseDriver": { "type": "string", "enum": ["uhid", "sdk", "aoa", "disabled"] },
         "releaseKey": { "type": "string", "enum": ["LeftAlt", "WindowsKey", "RightCtrl"] },
-        "forwardGamepad": { "type": "boolean" },
+        "forwardGamepad": { "type": "boolean", "default": false },
         "forwardShortcuts": { "type": "boolean" }
       },
       "required": ["mouseDriver", "releaseKey"]

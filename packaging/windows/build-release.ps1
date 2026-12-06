@@ -72,6 +72,75 @@ try {
         throw "dotnet publish failed with exit code $LASTEXITCODE"
     }
 
+    $ScrcpyVersion = "5.0.1"
+    Write-Host "[2/5] Downloading and verifying official scrcpy $ScrcpyVersion..." -ForegroundColor Yellow
+    $ScrcpyArchiveUrl = "https://github.com/Genymobile/scrcpy/releases/download/v$ScrcpyVersion/scrcpy-win64-v$ScrcpyVersion.zip"
+    $ScrcpyArchiveSha256 = "b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5"
+    $ScrcpyArchive = Join-Path $stageDir "scrcpy-win64-v$ScrcpyVersion.zip"
+    $ScrcpyExtractDir = Join-Path $stageDir "_scrcpy-extract"
+    $ScrcpyTargetDir = Join-Path $stageDir "scrcpy"
+
+    $previousProgressPreference = $ProgressPreference
+    try {
+        $ProgressPreference = "SilentlyContinue"
+        Invoke-WebRequest -Uri $ScrcpyArchiveUrl -OutFile $ScrcpyArchive
+    }
+    finally {
+        $ProgressPreference = $previousProgressPreference
+    }
+
+    $actualArchiveSha256 = (Get-FileHash -LiteralPath $ScrcpyArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualArchiveSha256 -ne $ScrcpyArchiveSha256) {
+        throw "Official scrcpy archive SHA-256 mismatch. Expected $ScrcpyArchiveSha256, got $actualArchiveSha256."
+    }
+
+    Expand-Archive -LiteralPath $ScrcpyArchive -DestinationPath $ScrcpyExtractDir -Force
+    $scrcpyExe = Get-ChildItem -LiteralPath $ScrcpyExtractDir -Filter "scrcpy.exe" -File -Recurse |
+        Select-Object -First 1
+    if ($null -eq $scrcpyExe) {
+        throw "Official scrcpy archive did not contain scrcpy.exe."
+    }
+
+    $scrcpySourceDir = $scrcpyExe.Directory.FullName
+    foreach ($requiredFile in @("scrcpy.exe", "scrcpy-server", "adb.exe")) {
+        if (-not (Test-Path (Join-Path $scrcpySourceDir $requiredFile) -PathType Leaf)) {
+            throw "Official scrcpy archive is missing required runtime file '$requiredFile'."
+        }
+    }
+
+    New-Item -ItemType Directory -Path $ScrcpyTargetDir -Force | Out-Null
+    Get-ChildItem -LiteralPath $scrcpySourceDir -Force | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $ScrcpyTargetDir -Recurse -Force
+    }
+
+    $bundledScrcpyExe = Join-Path $ScrcpyTargetDir "scrcpy.exe"
+    $bundledScrcpyVersion = (& $bundledScrcpyExe --version 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $bundledScrcpyVersion -notmatch [regex]::Escape($ScrcpyVersion)) {
+        throw "Bundled scrcpy version verification failed. Expected $ScrcpyVersion; got '$bundledScrcpyVersion'."
+    }
+
+    # Preserve the upstream Apache-2.0 license even if the binary archive omits it.
+    $scrcpyLicense = Join-Path $ScrcpyTargetDir "LICENSE"
+    if (-not (Test-Path $scrcpyLicense -PathType Leaf)) {
+        $licenseUrl = "https://raw.githubusercontent.com/Genymobile/scrcpy/v$ScrcpyVersion/LICENSE"
+        Invoke-WebRequest -Uri $licenseUrl -OutFile $scrcpyLicense
+    }
+    if (-not (Test-Path $scrcpyLicense -PathType Leaf) -or (Get-Item $scrcpyLicense).Length -lt 1000) {
+        throw "Could not stage the upstream scrcpy license."
+    }
+
+    @(
+        "scrcpy_version=$ScrcpyVersion",
+        "upstream_archive=$ScrcpyArchiveUrl",
+        "upstream_archive_sha256=$ScrcpyArchiveSha256",
+        "upstream_license=https://github.com/Genymobile/scrcpy/blob/v$ScrcpyVersion/LICENSE"
+    ) | Set-Content -Path (Join-Path $ScrcpyTargetDir "scrcpy-version.txt") -Encoding utf8
+
+    Remove-Item -LiteralPath $ScrcpyArchive -Force
+    Remove-Item -LiteralPath $ScrcpyExtractDir -Recurse -Force
+
+    Write-Host "Bundled official scrcpy $ScrcpyVersion (SHA-256 verified)." -ForegroundColor Green
+
     function Copy-IfNotSame($src, $dst) {
         if (-not $src -or -not (Test-Path $src)) { return }
         $srcFull = (Resolve-Path $src).Path
@@ -86,7 +155,7 @@ try {
         Copy-Item -Path $srcFull -Destination $dst -Force
     }
 
-    Write-Host "[2/4] Staging release companion files..." -ForegroundColor Yellow
+    Write-Host "[3/5] Staging release companion files..." -ForegroundColor Yellow
     
     # Server JAR
     $jarPath = Join-Path $repoRoot "server\scrcpydex-server.jar"
@@ -132,13 +201,35 @@ try {
     Copy-IfNotSame (Join-Path $stageDir "ScrcpyDex.App.exe") (Join-Path $OutputDir "ScrcpyDex.App.exe")
     Copy-IfNotSame (Join-Path $stageDir "ScrcpyDex.App.pdb") (Join-Path $OutputDir "ScrcpyDex.App.pdb")
 
-    Write-Host "[3/4] Creating ZIP distribution package..." -ForegroundColor Yellow
+    Write-Host "[4/5] Creating ZIP distribution package..." -ForegroundColor Yellow
     $zipName = "ScrcpyDeX-v${Version}-win-x64.zip"
     $zipPath = Join-Path $OutputDir $zipName
     if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
     Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -CompressionLevel Optimal
 
-    Write-Host "[4/4] Calculating SHA-256 checksums..." -ForegroundColor Yellow
+    # Verify the final ZIP retains the complete bundled runtime in the path used by ScrcpyPathResolver.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zipArchive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+    try {
+        $zipEntries = @($zipArchive.Entries | ForEach-Object { $_.FullName.Replace("\", "/") })
+        foreach ($requiredEntry in @(
+            "scrcpy/scrcpy.exe",
+            "scrcpy/scrcpy-server",
+            "scrcpy/adb.exe",
+            "scrcpy/LICENSE",
+            "scrcpy/scrcpy-version.txt"
+        )) {
+            if ($zipEntries -notcontains $requiredEntry) {
+                throw "Release ZIP is missing required bundled scrcpy entry '$requiredEntry'."
+            }
+        }
+    }
+    finally {
+        $zipArchive.Dispose()
+    }
+    Write-Host "Verified bundled scrcpy runtime inside release ZIP." -ForegroundColor Green
+
+    Write-Host "[5/5] Calculating SHA-256 checksums..." -ForegroundColor Yellow
     $hashFiles = @(
         $zipName,
         "ScrcpyDex.App.exe",

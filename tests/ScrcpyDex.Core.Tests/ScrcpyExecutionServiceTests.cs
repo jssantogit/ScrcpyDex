@@ -14,6 +14,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using ScrcpyDex.Core.Configuration;
 using ScrcpyDex.Models;
 using ScrcpyDex.Services;
@@ -23,6 +24,37 @@ namespace ScrcpyDex.Core.Tests
 {
     public class ScrcpyExecutionServiceTests
     {
+        [Fact]
+        public void ForwardGamepad_JsonRoundTrip_PreservesEnabledValue()
+        {
+            var settings = new ScrcpyDeXSettings();
+            settings.Input.ForwardGamepad = true;
+
+            string json = JsonSerializer.Serialize(settings);
+            ScrcpyDeXSettings? restored = JsonSerializer.Deserialize<ScrcpyDeXSettings>(json);
+
+            Assert.NotNull(restored);
+            Assert.True(restored.Input.ForwardGamepad);
+        }
+
+        [Fact]
+        public void ForwardGamepad_LegacySettingsWithoutProperty_DefaultsToDisabled()
+        {
+            const string json = """
+                {
+                    "input": {
+                        "mouseDriver": "uhid",
+                        "releaseKey": "LeftAlt"
+                    }
+                }
+                """;
+
+            ScrcpyDeXSettings? restored = JsonSerializer.Deserialize<ScrcpyDeXSettings>(json);
+
+            Assert.NotNull(restored);
+            Assert.False(restored.Input.ForwardGamepad);
+        }
+
         [Fact]
         public void BuildArgumentsList_IncludesUhidMouseDriverByDefault()
         {
@@ -248,10 +280,14 @@ namespace ScrcpyDex.Core.Tests
                 MouseDriver = "uhid",
                 ReleaseKey = "RightControl",
                 TurnScreenOff = true,
-                StayAwake = true
+                StayAwake = true,
+                ForwardGamepad = true
             };
 
-            ScrcpyDeXSettings settings = ScrcpyExecutionService.MapConfigToSettings(config);
+            const string scrcpyPath = "/opt/scrcpy-5.0.1/scrcpy";
+            const string adbPath = "/opt/scrcpy-5.0.1/adb";
+
+            ScrcpyDeXSettings settings = ScrcpyExecutionService.MapConfigToSettings(config, scrcpyPath, adbPath);
 
             Assert.NotNull(settings);
             Assert.NotNull(settings.Display);
@@ -271,10 +307,15 @@ namespace ScrcpyDex.Core.Tests
             Assert.NotNull(settings.Input);
             Assert.Equal("uhid", settings.Input.MouseDriver);
             Assert.Equal("RightControl", settings.Input.ReleaseKey);
+            Assert.True(settings.Input.ForwardGamepad);
 
             Assert.NotNull(settings.Device);
             Assert.True(settings.Device.TurnScreenOff);
             Assert.True(settings.Device.StayAwake);
+
+            Assert.NotNull(settings.Paths);
+            Assert.Equal(scrcpyPath, settings.Paths.ScrcpyPath);
+            Assert.Equal(adbPath, settings.Paths.AdbPath);
         }
 
         [Fact]
@@ -297,6 +338,28 @@ namespace ScrcpyDex.Core.Tests
             List<string> args = ScrcpyExecutionService.BuildArgumentsList(settings);
 
             Assert.Contains("--keyboard=uhid", args);
+        }
+
+        [Fact]
+        public void BuildArgumentsList_GamepadForwardingDisabled_OmitsGamepadArgument()
+        {
+            var settings = new ScrcpyDeXSettings();
+
+            List<string> args = ScrcpyExecutionService.BuildArgumentsList(settings);
+
+            Assert.False(settings.Input.ForwardGamepad);
+            Assert.DoesNotContain("--gamepad=uhid", args);
+        }
+
+        [Fact]
+        public void BuildArgumentsList_WithForwardGamepad_IncludesUhidGamepad()
+        {
+            var settings = new ScrcpyDeXSettings();
+            settings.Input.ForwardGamepad = true;
+
+            List<string> args = ScrcpyExecutionService.BuildArgumentsList(settings);
+
+            Assert.Contains("--gamepad=uhid", args);
         }
 
         [Fact]

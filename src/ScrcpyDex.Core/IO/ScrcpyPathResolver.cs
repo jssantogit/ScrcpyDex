@@ -850,6 +850,15 @@ namespace ScrcpyDex.Core.IO
         }
 
         /// <summary>
+        /// scrcpy 3.1 fixed the gamepad HID descriptor and identifies it as a well-known Xbox 360 controller,
+        /// significantly improving compatibility with Android games.
+        /// </summary>
+        public static bool IsGamepadVersionSupported(Version? version)
+        {
+            return version != null && version >= new Version(3, 1);
+        }
+
+        /// <summary>
         /// Locates the application workspace root directory.
         /// </summary>
         public static string ResolveAppRootDir()

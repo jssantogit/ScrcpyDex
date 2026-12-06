@@ -509,6 +509,9 @@ namespace ScrcpyDex.App.ViewModels
         private bool _forwardShortcuts = false;
 
         [ObservableProperty]
+        private bool _forwardGamepad = false;
+
+        [ObservableProperty]
         private bool _stayAwake = false;
 
         [ObservableProperty]
@@ -905,6 +908,7 @@ namespace ScrcpyDex.App.ViewModels
                 _ => AvailableInputModes[0]
             };
             ForwardShortcuts = settings.Input.ForwardShortcuts;
+            ForwardGamepad = settings.Input.ForwardGamepad;
             StayAwake = settings.Device.StayAwake;
             TurnScreenOff = settings.Device.TurnScreenOff;
             LowLatencyAudio = settings.Audio.Enabled;
@@ -997,6 +1001,7 @@ namespace ScrcpyDex.App.ViewModels
                 settings.Display = BuildDisplaySection();
                 settings.Input.MouseDriver = ResolveEffectiveMouseDriver();
                 settings.Input.ForwardShortcuts = ForwardShortcuts;
+                settings.Input.ForwardGamepad = ForwardGamepad;
                 settings.Audio.Enabled = LowLatencyAudio;
                 settings.Device.StayAwake = StayAwake;
                 settings.Device.TurnScreenOff = TurnScreenOff;
@@ -1301,6 +1306,7 @@ namespace ScrcpyDex.App.ViewModels
             string mouseDriver = ResolveEffectiveMouseDriver();
             string mouseParam = mouseDriver == "disabled" ? "--no-mouse " : $"--mouse={mouseDriver} ";
             string kbdParam = ForwardShortcuts ? "--keyboard=uhid " : "";
+            string gamepadParam = ForwardGamepad ? "--gamepad=uhid " : "";
             string fsParam = Fullscreen ? "--fullscreen " : "";
 
             string effectiveDriver = ResolveEffectiveRenderDriver();
@@ -1308,7 +1314,7 @@ namespace ScrcpyDex.App.ViewModels
                 ? ""
                 : $"--render-driver={(effectiveDriver == "auto" ? "opengl" : effectiveDriver)} ";
 
-            return $"scrcpy {targetSerial}--video-codec={SelectedCodec} {resParam}-b {BitrateMbps}M --max-fps={SelectedFps} {driverParam}{mouseParam}{kbdParam}{screenOffParam}{stayAwakeParam}{fsParam}{recParam}--window-title=\"ScrcpyDeX\"".Replace("  ", " ").Trim();
+            return $"scrcpy {targetSerial}--video-codec={SelectedCodec} {resParam}-b {BitrateMbps}M --max-fps={SelectedFps} {driverParam}{mouseParam}{kbdParam}{gamepadParam}{screenOffParam}{stayAwakeParam}{fsParam}{recParam}--window-title=\"ScrcpyDeX\"".Replace("  ", " ").Trim();
         }
 
         private string ResolveEffectiveRenderDriver()
@@ -2033,6 +2039,30 @@ namespace ScrcpyDex.App.ViewModels
                     }
                 });
 
+                // Validate gamepad support before activating DeX. If the installed scrcpy is too old,
+                // fail here instead of allocating a Samsung virtual display that cannot be used.
+                if (ForwardGamepad)
+                {
+                    bool scrcpyResolved = ScrcpyPathResolver.TryResolveScrcpyExecutable(out string gamepadScrcpyPath, ScrcpyPath);
+                    Version? gamepadScrcpyVersion = scrcpyResolved
+                        ? ScrcpyPathResolver.QueryScrcpyVersion(gamepadScrcpyPath)
+                        : null;
+
+                    if (!ScrcpyPathResolver.IsGamepadVersionSupported(gamepadScrcpyVersion))
+                    {
+                        string detectedVersion = gamepadScrcpyVersion?.ToString() ?? "unknown";
+                        string message = $"Gamepad forwarding requires scrcpy 3.1 or later for game compatibility. Detected version: {detectedVersion}. Update scrcpy and try again.";
+                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        {
+                            LastSessionError = message;
+                            IsCriticalErrorDismissed = false;
+                            SessionStatusText = message;
+                            LogEntries.Push(new ProcessLogEntry(DateTime.Now, message, true));
+                        });
+                        return;
+                    }
+                }
+
                 await SaveCurrentSettingsAsync().ConfigureAwait(false);
 
                 if (_stateMachine.CurrentState == SessionState.Error || _stateMachine.CurrentState == SessionState.Teardown)
@@ -2135,11 +2165,19 @@ namespace ScrcpyDex.App.ViewModels
                     TurnScreenOff = TurnScreenOff,
                     RecordFile = recordFile,
                     ForwardShortcuts = ForwardShortcuts,
+                    ForwardGamepad = ForwardGamepad,
                     AudioEnabled = LowLatencyAudio && !SelectedAudioCodec.Equals("Disabled", StringComparison.OrdinalIgnoreCase),
                     RenderDriver = renderDriver
                 };
 
-                bool execOk = await _executionService.StartAsync(displayConfig, SelectedDevice.Serial, effectiveDisplayId).ConfigureAwait(false);
+                // Carry the exact executable checked before DeX activation into the launch settings.
+                // This prevents the service from resolving a different (older) PATH installation.
+                ScrcpyDeXSettings launchSettings = ScrcpyExecutionService.MapConfigToSettings(
+                    displayConfig,
+                    ScrcpyPath,
+                    AdbPath);
+
+                bool execOk = await _executionService.StartAsync(launchSettings, SelectedDevice.Serial, effectiveDisplayId).ConfigureAwait(false);
                 if (!execOk)
                 {
                     string errMsg = "scrcpy launch failed or exited prematurely.";
@@ -2200,6 +2238,21 @@ namespace ScrcpyDex.App.ViewModels
             {
                 _sessionLock.Release();
             }
+        }
+
+        [RelayCommand]
+        public async Task ResetToolPathsAsync()
+        {
+            ScrcpyPath = null;
+            AdbPath = null;
+
+            await VerifyScrcpyExecutableAsync().ConfigureAwait(false);
+            await SaveCurrentSettingsAsync().ConfigureAwait(false);
+
+            LogEntries.Push(new ProcessLogEntry(
+                DateTime.Now,
+                "Tool paths reset to automatic detection.",
+                false));
         }
 
         [RelayCommand]

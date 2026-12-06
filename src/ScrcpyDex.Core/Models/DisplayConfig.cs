@@ -86,6 +86,9 @@ namespace ScrcpyDex.Models
         [JsonPropertyName("forwardShortcuts")]
         public bool ForwardShortcuts { get; set; } = true;
 
+        [JsonPropertyName("forwardGamepad")]
+        public bool ForwardGamepad { get; set; } = false;
+
         public static DisplayConfig CreateDefault()
         {
             return new DisplayConfig();
