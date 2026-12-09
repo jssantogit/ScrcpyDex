@@ -1,0 +1,13 @@
+<resources>
+    <style name="Theme.ScrcpyDexTv" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/tv_canvas</item>
+        <item name="android:colorAccent">@color/tv_accent</item>
+        <item name="android:colorControlActivated">@color/tv_accent</item>
+        <item name="android:colorBackground">@color/tv_card</item>
+        <item name="android:textColorPrimary">@color/tv_primary</item>
+        <item name="android:textColorSecondary">@color/tv_secondary</item>
+        <item name="android:statusBarColor">@color/tv_canvas</item>
+        <item name="android:navigationBarColor">@color/tv_canvas</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

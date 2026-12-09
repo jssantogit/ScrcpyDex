@@ -43,6 +43,10 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.ImageView
+import android.graphics.Typeface
+import com.scrcpydex.tv.ui.TvUi
+import com.scrcpydex.tv.ui.DeviceArtwork
 import com.scrcpydex.tv.adb.UsbAdbClient
 import ernest.ascrcpy.adb.AdbConnectionState
 import ernest.ascrcpy.adb.transport.UsbAdbTransport
@@ -66,6 +70,18 @@ class MainActivity : Activity() {
     private lateinit var stage: FrameLayout
     private lateinit var menu: ScrollView
     private lateinit var overlay: TextView
+    private lateinit var sessionPanel: LinearLayout
+    private lateinit var resumeButton: Button
+    private lateinit var brand: TvUi
+    private lateinit var deviceImage: ImageView
+    private lateinit var deviceTitle: TextView
+    private lateinit var deviceSubtitle: TextView
+    private lateinit var connectionBadge: TextView
+    private lateinit var profileStats: TextView
+    private lateinit var rescanButton: Button
+    private var selectedUsb: String? = null
+    private var verifiedUsb: String? = null
+    private var verifiedModel: String? = null
     private var desktop: DesktopInput? = null
     private var menuOpen = false
     private var lastMetrics = ""
@@ -126,33 +142,71 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 32, 48, 32)
+        brand = TvUi(this)
+        root = brand.column().apply {
+            setPadding(brand.dp(40),brand.dp(28),brand.dp(40),brand.dp(28))
+            setBackgroundColor(brand.canvas)
         }
-        root.addView(TextView(this).apply {
-            text = "ScrcpyDeX TV"
-            textSize = 26f
-        })
-        root.addView(TextView(this).apply {
-            text = "Ative a depuração USB no Galaxy e conecte um cabo de dados. Autorize na TV e no celular."
-            textSize = 18f
-        })
-        root.addView(Button(this).apply {
-            text = "Atualizar dispositivos"
-            setOnClickListener { refresh() }
-            requestFocus()
-        })
-        profileButton = Button(this).apply {
-            text = TvProfiles.labels[profileIndex]
-            setOnClickListener {
-                if (job != null || pending != null) return@setOnClickListener
-                cancelReconnect()
-                profileDialog()
-            }
+        val header = brand.row()
+        val wordmark = brand.image("brand/app_transparent.png","Logotipo ScrcpyDeX")
+        header.addView(wordmark,LinearLayout.LayoutParams(brand.dp(44),brand.dp(44)).apply { marginEnd = brand.dp(14) })
+        val titles = brand.column()
+        titles.addView(brand.text("SCRCPYDEX",22f,brand.accent,true).apply { letterSpacing = 0.08f })
+        titles.addView(brand.text("Samsung DeX na TV",14f,brand.secondary))
+        header.addView(titles,LinearLayout.LayoutParams(0,-2,1f))
+        connectionBadge = brand.text("SEM DISPOSITIVO",14f,brand.primary,true).apply {
+            background = brand.panel(brand.elevated,13)
+            setPadding(brand.dp(14),brand.dp(9),brand.dp(14),brand.dp(9))
         }
+        header.addView(connectionBadge)
+        root.addView(header,LinearLayout.LayoutParams(-1,-2))
+        root.addView(brand.rule(),LinearLayout.LayoutParams(-1,brand.dp(1)).apply { topMargin=brand.dp(18); bottomMargin=brand.dp(18) })
+
+        val body = brand.row().apply { gravity = Gravity.TOP }
+        val left = brand.column().apply {
+            background = brand.panel(brand.well,20)
+            setPadding(brand.dp(20),brand.dp(20),brand.dp(20),brand.dp(20))
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        deviceImage = brand.image(null,"Representação do dispositivo")
+        left.addView(deviceImage,LinearLayout.LayoutParams(-1,brand.dp(192)))
+        deviceTitle = brand.text("Seu Galaxy",24f,brand.primary,true).apply { gravity=Gravity.CENTER }
+        deviceSubtitle = brand.text("Conecte um cabo de dados ou use Wi-Fi",15f,brand.secondary).apply { gravity=Gravity.CENTER }
+        left.addView(deviceTitle,LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(12) })
+        left.addView(deviceSubtitle,LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(6) })
+        left.addView(brand.text("Ative a depuração USB ou a depuração sem fio nas opções do desenvolvedor.",14f,brand.secondary).apply { gravity=Gravity.CENTER },LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(18) })
+        body.addView(left,LinearLayout.LayoutParams(0,-2,0.84f).apply { marginEnd=brand.dp(24) })
+
+        val right = brand.column()
+        right.addView(brand.text("Dispositivos",22f,brand.primary,true))
+        val actions = brand.row()
+        rescanButton = brand.button("Buscar",icon=R.drawable.tv_refresh) { refresh() }
+        wirelessButton = brand.button("Wi-Fi",icon=R.drawable.tv_wifi) { wirelessDialog() }
+        actions.addView(rescanButton,brand.weighted())
+        actions.addView(wirelessButton,brand.weighted(10))
+        right.addView(actions,LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(10) })
+        list = brand.column()
+        right.addView(list,LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(10) })
+        val profileCard = brand.column().apply {
+            background = brand.panel(brand.card,14)
+            setPadding(brand.dp(16),brand.dp(14),brand.dp(16),brand.dp(14))
+        }
+        profileCard.addView(brand.text("TRANSMISSÃO",13f,brand.secondary,true).apply { letterSpacing=0.06f })
+        profileStats = brand.text("",24f,brand.primary,true)
+        profileCard.addView(profileStats,LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(8) })
+        profileButton = brand.button("Configurações",icon=R.drawable.tv_gear) {
+            if (job == null && pending == null) { cancelReconnect(); profileDialog() }
+        }
+        profileCard.addView(profileButton,LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(10) })
+        right.addView(profileCard,LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(14) })
+        status = brand.text("Selecione um dispositivo.",15f,brand.secondary).apply {
+            setPadding(brand.dp(4),brand.dp(4),brand.dp(4),brand.dp(4))
+            setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)
+        }
+        right.addView(status,LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(10) })
+        body.addView(right,LinearLayout.LayoutParams(0,-2,1.6f))
+        root.addView(body,LinearLayout.LayoutParams(-1,-2))
         val settings = getPreferences(MODE_PRIVATE)
-        // v2 uses new indexes; do not reinterpret the previous three-profile selection.
         profileIndex = settings.getInt("profile_v2",TvProfiles.DEFAULT_INDEX).coerceIn(0,TvProfiles.CUSTOM_INDEX)
         customProfile = runCatching {
             StreamProfile(settings.getInt("custom_size",1920),settings.getInt("custom_fps",60),
@@ -161,21 +215,8 @@ class MainActivity : Activity() {
                 audio=true,control=true)
         }.getOrDefault(TvProfiles.profiles[TvProfiles.DEFAULT_INDEX])
         updateProfileLabel()
-        root.addView(profileButton)
-        wirelessButton = Button(this).apply {
-            text = "Wi-Fi · parear e conectar"
-            setOnClickListener { wirelessDialog() }
-        }
-        root.addView(wirelessButton)
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(list)
-        status = TextView(this).apply { textSize = 18f; text = "Selecione um dispositivo." }
-        root.addView(status)
-        stopButton = Button(this).apply {
-            text = "Encerrar DeX"
-            visibility = View.GONE
-            setOnClickListener { job?.cancel() }
-        }
+        stopButton = brand.button("Encerrar DeX",destructive=true,icon=R.drawable.tv_stop) { job?.cancel() }.apply { visibility=View.GONE }
+        resumeButton = brand.button("Retomar",primary=true,icon=R.drawable.tv_play) { resumeSession() }.apply { visibility=View.GONE }
 
         preview = SurfaceView(this).apply {
             visibility = View.GONE
@@ -193,16 +234,23 @@ class MainActivity : Activity() {
             addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> fitVideo() }
             visibility = View.GONE
         }
-        overlay = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setBackgroundColor(0xAA000000.toInt())
-            setPadding(20,12,20,12)
-            textSize = 16f
+        overlay = brand.text("",17f,brand.primary)
+        sessionPanel = brand.column().apply {
+            background=brand.panel(0xF216161C.toInt(),14)
+            setPadding(brand.dp(20),brand.dp(16),brand.dp(20),brand.dp(16))
+            addView(brand.text("SCRCPYDEX  /  SESSÃO",13f,brand.accent,true))
+            addView(overlay,LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(8) })
+            addView(brand.row().apply {
+                addView(resumeButton,brand.weighted())
+                addView(stopButton,brand.weighted(10))
+            },LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(14) })
+            visibility=View.GONE
         }
-        stage.addView(overlay,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-        stage.addView(stopButton,FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM or Gravity.END))
+        stage.addView(sessionPanel,FrameLayout.LayoutParams(brand.dp(440),-2,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin=brand.dp(24)
+        })
         stage.isFocusableInTouchMode = true
-        menu = ScrollView(this).apply { addView(root) }
+        menu = ScrollView(this).apply { isFillViewport=true; setBackgroundColor(brand.canvas); addView(root) }
         setContentView(FrameLayout(this).apply {
             addView(menu,FrameLayout.LayoutParams(-1,-1))
             addView(stage,FrameLayout.LayoutParams(-1,-1))
@@ -220,15 +268,44 @@ class MainActivity : Activity() {
         }
         inputs.registerInputDeviceListener(inputListener, null)
         refresh()
+        rescanButton.requestFocus()
     }
 
     private fun show(message: String) {
         if (destroyed) return
         status.text = message
-        overlay.text = message + " · Voltar: menu"
-        overlay.visibility = if (message == "DeX conectado") View.GONE else View.VISIBLE
-        if (message == "DeX conectado" && !menuOpen) { stopButton.visibility = View.GONE; stage.requestFocus() }
-        if (menuOpen) { overlay.text = "Enter: retomar · Voltar: encerrar\n" + lastMetrics; overlay.visibility = View.VISIBLE }
+        if (!streamRequested || stage.visibility != View.VISIBLE) return
+        if (message == "DeX conectado" && !menuOpen) {
+            sessionPanel.visibility=View.GONE
+            stopButton.visibility=View.GONE
+            resumeButton.visibility=View.GONE
+            stage.requestFocus()
+        } else {
+            sessionPanel.visibility=View.VISIBLE
+            overlay.text=if (menuOpen) sessionSummary() else message
+        }
+    }
+
+    private fun sessionSummary(): String =
+        TvProfiles.describe(selectedProfile()) + (if (lastMetrics.isBlank()) "" else "\n" + lastMetrics)
+
+    private fun resumeSession() {
+        if (!menuOpen) return
+        menuOpen=false
+        stopButton.visibility=View.GONE
+        resumeButton.visibility=View.GONE
+        sessionPanel.visibility=View.GONE
+        stage.requestFocus()
+    }
+
+    private fun updateDeviceArtwork(model: String?) {
+        val name=DeviceArtwork.filename(model)
+        brand.setImage(deviceImage,name?.let { "devices/" + it })
+    }
+
+    private fun deviceName(device: UsbDevice): String {
+        if (verifiedUsb == device.deviceName && !verifiedModel.isNullOrBlank()) return DeviceArtwork.displayName(verifiedModel!!)
+        return runCatching { device.productName }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Dispositivo ADB"
     }
 
     private fun fitVideo() {
@@ -255,25 +332,54 @@ class MainActivity : Activity() {
 
     private fun refresh() {
         if (destroyed) return
-        profileButton.isEnabled = job == null && pending == null
-        wirelessButton.isEnabled = job == null && pending == null
+        val enabled=job == null && pending == null
+        profileButton.isEnabled=enabled
+        wirelessButton.isEnabled=enabled
+        rescanButton.isEnabled=enabled
+        val focusTag=currentFocus?.tag
+        val hadListFocus=currentFocus?.let { it.tag is String && (it.tag as String).startsWith("device:") } == true
         list.removeAllViews()
-        val host = packageManager.hasSystemFeature("android.hardware.usb.host")
-        val devices = UsbAdbTransport.discover(manager)
-        list.addView(TextView(this).apply {
-            text = "USB Host: ${if (host) "sim" else "não anunciado"} | USB: ${manager.deviceList.size} | ADB: ${devices.size}"
-        })
-        for (device in devices.sortedBy { it.deviceName }) {
-            list.addView(Button(this).apply {
-                text = "Testar USB — %04X:%04X".format(device.vendorId, device.productId)
-                isEnabled = job == null && pending == null
-                setOnClickListener { request(device, false) }
+        val host=packageManager.hasSystemFeature("android.hardware.usb.host")
+        val devices=UsbAdbTransport.discover(manager).sortedBy { it.deviceName }
+        if (devices.none { it.deviceName == selectedUsb }) selectedUsb=devices.firstOrNull()?.deviceName
+        if (devices.none { it.deviceName == verifiedUsb }) { verifiedUsb=null; verifiedModel=null }
+        val selected=devices.firstOrNull { it.deviceName==selectedUsb }
+        connectionBadge.text=if (selected==null) "SEM DISPOSITIVO" else "● USB DETECTADO"
+        connectionBadge.setTextColor(if (selected==null) brand.secondary else brand.accent)
+        deviceTitle.text=selected?.let { deviceName(it) } ?: "Seu Galaxy"
+        deviceSubtitle.text=if (selected==null) "Conecte via USB ou Wi-Fi" else if (manager.hasPermission(selected))
+            "USB · permissão concedida" else "USB · autorização necessária"
+        updateDeviceArtwork(selected?.let { deviceName(it) })
+        if (devices.isEmpty()) {
+            list.addView(brand.text(if (host) "Nenhum dispositivo ADB encontrado." else "USB Host não anunciado pela TV.",16f,brand.secondary).apply {
+                background=brand.panel(brand.card,14)
+                setPadding(brand.dp(16),brand.dp(16),brand.dp(16),brand.dp(16))
             })
-            list.addView(Button(this).apply {
-                text = "Iniciar DeX — %04X:%04X".format(device.vendorId, device.productId)
-                isEnabled = job == null && pending == null
-                setOnClickListener { request(device, true) }
-            })
+        }
+        for (device in devices) {
+            val card=brand.column().apply {
+                background=brand.panel(brand.card,14)
+                setPadding(brand.dp(14),brand.dp(12),brand.dp(14),brand.dp(12))
+            }
+            card.addView(brand.text(deviceName(device),18f,brand.primary,true))
+            card.addView(brand.text("USB · %04X:%04X".format(device.vendorId,device.productId),13f,brand.secondary))
+            val row=brand.row()
+            val launch=brand.button("Iniciar DeX",primary=true,icon=R.drawable.tv_play) {
+                selectedUsb=device.deviceName
+                request(device,true)
+            }.apply { tag="device:" + device.deviceName + ":start"; isEnabled=enabled }
+            val test=brand.button("Diagnóstico",icon=R.drawable.tv_terminal) {
+                selectedUsb=device.deviceName
+                request(device,false)
+            }.apply { tag="device:" + device.deviceName + ":probe"; isEnabled=enabled }
+            row.addView(launch,brand.weighted())
+            row.addView(test,brand.weighted(10))
+            card.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(10) })
+            list.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=brand.dp(8) })
+        }
+        if (hadListFocus && enabled) {
+            val restore=list.findViewWithTag<View>(focusTag)
+            (restore ?: rescanButton).requestFocus()
         }
     }
 
@@ -318,7 +424,7 @@ class MainActivity : Activity() {
         val port = field("Porta de conexão (tela principal)",InputType.TYPE_CLASS_NUMBER)
         val dialog = AlertDialog.Builder(this).setTitle("ADB Wi-Fi — experimental")
             .setMessage("Use somente sua rede privada confiável. O Android autentica a TV pela chave pareada, mas o ADB não verifica de forma independente a identidade do Galaxy. Abra Depuração sem fio > Parear com código e copie o IP e as duas portas.")
-            .setView(form).setNegativeButton("Cancelar",null).setNeutralButton("Já pareado",null).setPositiveButton("Parear e conectar",null).create()
+            .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Cancelar",null).setNeutralButton("Já pareado",null).setPositiveButton("Parear e conectar",null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 val ip = host.text.toString().trim()
@@ -369,9 +475,11 @@ class MainActivity : Activity() {
             fullScreen(true)
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             preview.visibility = View.VISIBLE
+            sessionPanel.visibility=View.VISIBLE
+            resumeButton.visibility=View.GONE
             stopButton.visibility = View.VISIBLE
         }
-        show(if (deviceName == null) "Pareando Wi-Fi na rede privada…" else "Conectando ADB. Aceite a autorização RSA no Galaxy quando aparecer.")
+        show(if (deviceName == null) "Conectando por Wi-Fi na rede privada…" else "Conectando ADB. Aceite a autorização RSA no Galaxy quando aparecer.")
         job = scope.launch {
             var connectionStage = "autorização ADB"
             try {
@@ -387,6 +495,11 @@ class MainActivity : Activity() {
                                 check(client.state.value is AdbConnectionState.Connected) { "Conexão ADB perdida" }
                             }
                         }.let { properties ->
+                            if (deviceName != null) withContext(Dispatchers.Main) {
+                                verifiedUsb=deviceName
+                                verifiedModel=properties.lineSequence().firstOrNull { it.startsWith("Modelo: ") }?.removePrefix("Modelo: ")
+                                refresh()
+                            }
                             if (streamRequested) {
                                 connectionStage = "sessão DeX"
                                 withContext(Dispatchers.Main) {
@@ -408,7 +521,7 @@ class MainActivity : Activity() {
                                         scope.launch {
                                             if (controls === controlQueue) {
                                                 lastMetrics = stats.label()
-                                                if (menuOpen) overlay.text = "Enter: retomar · Voltar: encerrar\n" + lastMetrics
+                                                if (menuOpen) overlay.text = sessionSummary()
                                             }
                                         }
                                     }) { message ->
@@ -457,6 +570,8 @@ class MainActivity : Activity() {
                 menuOpen = false
                 preview.visibility = View.GONE
                 stopButton.visibility = View.GONE
+                resumeButton.visibility = View.GONE
+                sessionPanel.visibility = View.GONE
                 stage.visibility = View.GONE
                 menu.visibility = View.VISIBLE
                 videoWidth = 0; videoHeight = 0
@@ -464,6 +579,7 @@ class MainActivity : Activity() {
                 fullScreen(false)
                 window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 refresh()
+                if (!destroyed) rescanButton.requestFocus()
                 val ticket = reconnectTicket
                 reconnectTicket = null
                 if (ticket != null && foreground && !destroyed) scheduleReconnect(ticket)
@@ -508,8 +624,9 @@ class MainActivity : Activity() {
         if (profileIndex == TvProfiles.CUSTOM_INDEX) customProfile else TvProfiles.profiles[profileIndex]
 
     private fun updateProfileLabel() {
-        profileButton.text = if (profileIndex == TvProfiles.CUSTOM_INDEX)
-            "Personalizado · " + TvProfiles.describe(customProfile) else TvProfiles.labels[profileIndex]
+        val p=selectedProfile()
+        profileStats.text=(p.maxSize*9/16).toString() + "p   ·   " + p.fps + " FPS   ·   " + p.bitrate/1_000_000 + " Mbps"
+        profileButton.text=if (profileIndex == TvProfiles.CUSTOM_INDEX) "Personalizado · " + p.codec.option.uppercase() else "Configurações · " + TvProfiles.labels[profileIndex].substringBefore(" · ")
     }
 
     private fun saveProfile() {
@@ -545,7 +662,7 @@ class MainActivity : Activity() {
         form.addView(TextView(this).apply { text = "Bitrate de vídeo (1–60 Mbps)" })
         val bitrate = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText((customProfile.bitrate/1_000_000).toString()); isSingleLine = true }
         form.addView(bitrate)
-        val dialog = AlertDialog.Builder(this).setTitle("Perfil personalizado").setView(form)
+        val dialog = AlertDialog.Builder(this).setTitle("Perfil personalizado").setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton("Cancelar",null).setPositiveButton("Salvar",null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -562,26 +679,19 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (streamRequested && event.keyCode == KeyEvent.KEYCODE_BACK) {
+        if (streamRequested && stage.visibility == View.VISIBLE && event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP) {
-                if (stopButton.visibility == View.VISIBLE) job?.cancel()
+                if (menuOpen) resumeSession()
+                else if (!connectedImage) job?.cancel()
                 else {
                     gamepad?.releaseAll(); desktop?.releaseAll()
-                    menuOpen = true
-                    stopButton.visibility = View.VISIBLE
-                    stopButton.requestFocus()
-                    overlay.text = "Enter: retomar · Voltar: encerrar\n" + lastMetrics
-                    overlay.visibility = View.VISIBLE
+                    menuOpen=true
+                    sessionPanel.visibility=View.VISIBLE
+                    stopButton.visibility=View.VISIBLE
+                    resumeButton.visibility=View.VISIBLE
+                    overlay.text=sessionSummary()
+                    resumeButton.requestFocus()
                 }
-            }
-            return true
-        }
-        if (menuOpen && event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER)) {
-            if (event.action == KeyEvent.ACTION_UP) {
-                menuOpen = false
-                stopButton.visibility = View.GONE
-                overlay.visibility = View.GONE
-                stage.requestFocus()
             }
             return true
         }

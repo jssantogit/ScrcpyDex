@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tv_canvas">#0E0E12</color>
+    <color name="tv_well">#111115</color>
+    <color name="tv_card">#16161C</color>
+    <color name="tv_elevated">#1B1B22</color>
+    <color name="tv_control">#24242C</color>
+    <color name="tv_selected">#282832</color>
+    <color name="tv_border">#33333C</color>
+    <color name="tv_primary">#F5F5F7</color>
+    <color name="tv_secondary">#D0D0D7</color>
+    <color name="tv_accent">#FF7A00</color>
+    <color name="tv_accent_border">#FF9A3D</color>
+    <color name="tv_danger">#FF453A</color>
+</resources>

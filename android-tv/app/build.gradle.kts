@@ -11,8 +11,8 @@ android {
         applicationId = "com.scrcpydex.tv"
         minSdk = 26
         targetSdk = 33
-        versionCode = 2
-        versionName = "0.3.0-alpha"
+        versionCode = 3
+        versionName = "0.3.1-alpha"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -42,6 +42,31 @@ abstract class StageDexHelper : DefaultTask() {
         val destination = outputDir.file("scrcpydex-server.jar").get().asFile
         destination.parentFile.mkdirs()
         helper.get().asFile.copyTo(destination, overwrite = true)
+    }
+}
+
+/** Reuse the desktop artwork in place, never maintain a second binary copy. */
+abstract class StageDesktopArtwork : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val logo: RegularFileProperty
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val devices: DirectoryProperty
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+    @TaskAction
+    fun stage() {
+        val target=outputDir.get().asFile
+        target.deleteRecursively()
+        val brand=target.resolve("brand")
+        brand.mkdirs()
+        logo.get().asFile.copyTo(brand.resolve("app_transparent.png"),overwrite=true)
+        val renders=target.resolve("devices")
+        renders.mkdirs()
+        devices.get().asFile.listFiles().orEmpty().filter { it.isFile && it.extension.equals("png",true) }
+            .forEach { it.copyTo(renders.resolve(it.name),overwrite=true) }
+        check(renders.resolve("s23.png").isFile) { "Missing desktop Galaxy S23 artwork" }
     }
 }
 
@@ -89,6 +114,12 @@ androidComponents {
             outputDir.set(layout.buildDirectory.dir("generated/dexAssets/" + variant.name))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(task, StageDexHelper::outputDir)
+        val artwork = tasks.register<StageDesktopArtwork>("stageDesktopArtwork" + variant.name.replaceFirstChar { it.uppercaseChar() }) {
+            logo.set(rootProject.layout.projectDirectory.file("../assets/app_transparent.png"))
+            devices.set(rootProject.layout.projectDirectory.dir("../src/ScrcpyDex.App/Assets/Devices"))
+            outputDir.set(layout.buildDirectory.dir("generated/desktopArtwork/" + variant.name))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(artwork, StageDesktopArtwork::outputDir)
         val server = tasks.register<StageScrcpyServer>("stageScrcpyServer" + variant.name.replaceFirstChar { it.uppercaseChar() }) {
             outputDir.set(layout.buildDirectory.dir("generated/scrcpyAssets/" + variant.name))
         }
