@@ -23,7 +23,7 @@ internal object OwnedProcess {
         val cmd = "/proc/" + pid + "/cmdline"
         val matches = "[ \"$(tr '\\000' '\\n' < " + cmd + " 2>/dev/null | head -n 1)\" = '" + name + "' ]"
         return "if " + matches + "; then kill -TERM " + pid + " || exit 1; fi; " +
-            "i=0; while " + matches + "; do i=$((i+1)); [ \"$i\" -lt 10 ] || exit 1; sleep 0.2; done; " +
+            "i=0; while " + matches + "; do i=$((i+1)); [ \"\$i\" -lt 10 ] || exit 1; sleep 0.2; done; " +
             "printf '\\n" + CLEAN + "\\n'"
     }
     fun cleaned(output: String): Boolean = output.trimEnd().lineSequence().lastOrNull() == CLEAN

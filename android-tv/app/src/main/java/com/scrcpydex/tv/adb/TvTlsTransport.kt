@@ -10,7 +10,7 @@ import kotlinx.coroutines.*
 import kotlin.coroutines.EmptyCoroutineContext
 
 /** Explicit ADB STLS upgrade with bounded reads and cancellation closing the socket. */
-internal class TvTlsTransport(private val host: String,private val port: Int,identity: KeyPair) : AdbTransport {
+internal class TvTlsTransport(private val host: String,private val port: Int,identity: KeyPair) : TlsUpgradeTransport {
     private val tls = TvWirelessTls(identity)
     @Volatile private var socket: Socket? = null
     @Volatile private var closed = false
@@ -29,7 +29,7 @@ internal class TvTlsTransport(private val host: String,private val port: Int,ide
         }
     }
 
-    suspend fun upgrade() = io {
+    override suspend fun upgrade() = io {
         val raw = checkNotNull(socket)
         val secured = tls.wrap(raw,host,port,1000)
         socket = secured

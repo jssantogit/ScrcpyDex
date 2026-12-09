@@ -1,11 +1,20 @@
-# ScrcpyDeX TV — experimental USB alpha
+# ScrcpyDeX TV — experimental Android TV alpha
 
-The first Android TV client integrates a USB ADB diagnostic and an experimental native DeX session (existing shared Samsung helper, official scrcpy 5.0.1, H.264 Surface decoding, raw PCM audio, Android gamepad UHID). The UI remains a diagnostic shell, not the final TV interface. No physical compatibility, latency or performance has been established.
+Native Samsung DeX on Android TV via ADB, using the shared DeX activator and the official scrcpy 5.0.1 server. No PC/root required by the design; physical compatibility is still unverified. USB is the primary transport.
 
-Build: JDK 17, Gradle 9.1.0, Android SDK 36, AGP 9.0.1. From android-tv run `gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`. The build includes the existing helper and downloads scrcpy-server-v5.0.1 from Genymobile; size and SHA-256 are checked against upstream build documentation. The client checks the local and remote server hashes before launch. The APK is not a public release.
+## Build
+JDK 17, Gradle 9.1.0, SDK 36, AGP 9.0.1. From android-tv: `gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`. The build verifies the official scrcpy server size and SHA-256; the client checks the local and remote hashes before launch.
 
-USB: enable USB debugging on the Galaxy, connect a data cable to the Mi Box, authorize both devices, and select either Testar USB or Iniciar DeX. Close any existing DeX session before starting. The activity closes its owned connection on stop, surface destruction or detach; actual remote cleanup must be verified. Gamepads are forwarded only after video renders, not while navigating the local menus; removal/focus loss sends neutral and destroy reports. Rumble and LEDs are not forwarded.
+## USB
+Enable USB debugging, attach a data cable, authorize on the TV and Galaxy, and choose Testar USB or Iniciar DeX. Close other DeX sessions first.
 
-ADB: the adapted USB client retains the public interfaces and persistent RSA key provider from [Ernest-su/adb v0.2.1](https://github.com/Ernest-su/adb/tree/v0.2.1). Local adaptations add per-stream receive credit on consumption, bounded queues and payload sizes, explicit EOF vs failures, cancellation-aware idle reads and a fresh client per session. Android bulkTransfer cannot distinguish all timeout and error states; physical tests must validate partial reads, idle, reconnect, detach and throughput. Wi-Fi TLS still requires a hardened transport and verified peer trust; do not claim Wi-Fi support yet.
+## Experimental Wi-Fi
+Use only a trusted private LAN. On the Galaxy enable Wireless debugging; enter the private IPv4 address, temporary pairing port, six-digit code and separate connection port in the TV dialog. Pairing uses the upstream ADB SPAKE2 implementation and the existing RSA identity. The session requires STLS and TLS 1.3 and uses the same bounded multiplexer as USB. No legacy TCP/5555 fallback, public address or automatic discovery. As in the AOSP host protocol, the phone verifies the paired client key; the client does not independently authenticate the phone certificate. Do not use an untrusted or shared network. Pairing is requested for each new wireless session; no pairing code is persisted. See https://android.googlesource.com/platform/packages/modules/adb/+/HEAD/docs/dev/adb_wifi.md and https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/android14-release/transport.cpp.
 
-Remaining: robust remote teardown and stale-session recovery; decoder fallback/geometry, performance metrics and audio sync; keyboard/mouse, TV fullscreen/menu UX, authenticated Wi-Fi; comprehensive tests, dependency audit, physical validation. See ../docs/ANDROID_TV_ARCHITECTURE.md.
+## Video and input
+Fullscreen aspect-fit Surface, three initial profiles (1920/60/8 Mbps; 1280/60/6 Mbps; 1920/30/12 Mbps), raw stereo PCM audio, gamepad UHID, SDK keyboard and mouse input. Back opens the session menu, Enter resumes, Back again ends. The menu displays decoder output FPS and payload rates, not measured end-to-end latency. A first-frame deadline detects startup stalls without treating an idle static display as failure.
+
+## Recovery
+The app journals the exact owned activator name/PID keyed by a local hash of the target serial, and only signals a matching process. A new session on that device attempts recovery of the saved process before activation. If a foreign or unconfirmed display remains, it refuses to start; it does not issue a global disconnect or kill. Physical verification of shell teardown, cable detach and reconnect remains necessary. Automatic transport reconnection, measured A/V synchronization and physical latency benchmarks are not implemented.
+
+See ../docs/ANDROID_TV_ARCHITECTURE.md and THIRD_PARTY_NOTICES.md. Experimental only; no release readiness implied.

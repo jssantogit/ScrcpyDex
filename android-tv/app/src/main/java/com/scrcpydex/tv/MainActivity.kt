@@ -243,12 +243,12 @@ class MainActivity : Activity() {
         for (device in devices.sortedBy { it.deviceName }) {
             list.addView(Button(this).apply {
                 text = "Testar USB — %04X:%04X".format(device.vendorId, device.productId)
-                isEnabled = job?.isActive != true && pending == null
+                isEnabled = job == null && pending == null
                 setOnClickListener { request(device, false) }
             })
             list.addView(Button(this).apply {
                 text = "Iniciar DeX — %04X:%04X".format(device.vendorId, device.productId)
-                isEnabled = job?.isActive != true && pending == null
+                isEnabled = job == null && pending == null
                 setOnClickListener { request(device, true) }
             })
         }

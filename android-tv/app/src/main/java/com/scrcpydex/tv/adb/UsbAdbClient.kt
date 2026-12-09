@@ -105,14 +105,14 @@ internal class UsbAdbClient(
             val packet = AdbPacket.readFrom(activeTransport)
             when (packet.command) {
                 A_CNXN -> {
-                    if (activeTransport is TvTlsTransport && !tlsNegotiated)
+                    if (activeTransport is TlsUpgradeTransport && !tlsNegotiated)
                         throw AdbAuthenticationException("Peer did not negotiate TLS")
                     if (packet.arg1 <= 0) throw AdbProtocolException("Invalid peer maxdata: ${packet.arg1}")
                     peerMaxData = minOf(packet.arg1, AdbPacket.MAX_DATA)
                     return parseDevice(endpoint, packet.payload)
                 }
                 A_STLS -> {
-                    if (activeTransport !is TvTlsTransport || tlsNegotiated ||
+                    if (activeTransport !is TlsUpgradeTransport || tlsNegotiated ||
                         packet.arg0 != AdbPacket.STLS_VERSION || packet.arg1 != 0 || packet.payload.isNotEmpty())
                         throw AdbProtocolException("Invalid STLS request")
                     sendPacket(AdbPacket(A_STLS,AdbPacket.STLS_VERSION,0))
@@ -120,7 +120,7 @@ internal class UsbAdbClient(
                     tlsNegotiated = true
                 }
                 A_AUTH -> {
-                    if (activeTransport is TvTlsTransport)
+                    if (activeTransport is TlsUpgradeTransport)
                         throw AdbAuthenticationException("Wireless endpoint requested legacy authentication")
                     if (packet.arg0 != AdbPacket.AUTH_TOKEN) {
                         throw AdbAuthenticationException("Unsupported ADB authentication challenge")

@@ -4,7 +4,7 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
 internal data class StreamStats(val fps: Double,val videoMbps: Double,val audioKbps: Double) {
-    fun label(): String = String.format(Locale.US,"%.1f FPS · %.2f Mbps vídeo · %.0f kbps áudio",fps,videoMbps,audioKbps)
+    fun label(): String = String.format(Locale.US,"%.1f FPS decod. · %.2f Mbps vídeo · %.0f kbps áudio",fps,videoMbps,audioKbps)
 }
 
 /** Counts decoded output and wire payload, not TV display refresh or end-to-end latency. */
