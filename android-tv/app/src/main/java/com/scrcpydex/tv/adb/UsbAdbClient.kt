@@ -46,8 +46,7 @@ import kotlinx.coroutines.sync.withLock
 
 internal class UsbAdbClient(
     private val keyProvider: AdbKeyProvider,
-    private val usbManager: UsbManager,
-    private val transportFor: (UsbDevice) -> AdbTransport = { TvUsbTransport(usbManager, it) },
+    private val transportFor: (UsbDevice) -> AdbTransport,
 ) : AdbClient {
     private val used = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
@@ -70,7 +69,7 @@ internal class UsbAdbClient(
     override suspend fun connectUsb(device: UsbDevice): AdbDevice =
         connectTransport(AdbEndpoint.usb(device), transportFor(device))
 
-    private suspend fun connectTransport(endpoint: AdbEndpoint, newTransport: AdbTransport): AdbDevice = lifecycleMutex.withLock {
+    internal suspend fun connectTransport(endpoint: AdbEndpoint, newTransport: AdbTransport): AdbDevice = lifecycleMutex.withLock {
         check(!closed.get() && used.compareAndSet(false, true)) { "Use a fresh USB client for each connection" }
         mutableState.value = AdbConnectionState.Connecting(endpoint)
         transport = newTransport
@@ -229,7 +228,7 @@ internal class UsbAdbClient(
                     A_CLSE -> {
                         streams.remove(stream.localId)
                         stream.remoteClosed()
-                        sendPacket(AdbPacket(A_CLSE, stream.localId, packet.arg0))
+                        if (packet.arg0 != 0) sendPacket(AdbPacket(A_CLSE, stream.localId, packet.arg0))
                     }
                 }
             }
@@ -240,7 +239,7 @@ internal class UsbAdbClient(
             activeTransport.close()
             transport = null
             val current = mutableState.value
-            if (current is AdbConnectionState.Connected) {
+            if (!closed.get() && current is AdbConnectionState.Connected) {
                 mutableState.value = AdbConnectionState.Failed(current.device.endpoint, error)
             }
         }
@@ -261,6 +260,7 @@ internal class UsbAdbClient(
         private val streamClosed = AtomicBoolean(false)
         private val sendWindow = Channel<Unit>(1)
         private val streamWriteMutex = Mutex()
+        private val streamReadMutex = Mutex()
         @Volatile private var remoteId: Int = 0
         private var current = byteArrayOf()
         private var currentOffset = 0
@@ -296,13 +296,13 @@ internal class UsbAdbClient(
             sendWindow.close(error)
         }
 
-        override suspend fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        override suspend fun read(buffer: ByteArray, offset: Int, length: Int): Int = streamReadMutex.withLock {
             require(offset >= 0 && length >= 0 && offset <= buffer.size - length)
-            if (length == 0) return 0
+            if (length == 0) return@withLock 0
             while (currentOffset >= current.size) {
                 val result = incoming.receiveCatching()
                 result.exceptionOrNull()?.let { throw it }
-                current = result.getOrNull() ?: return -1
+                current = result.getOrNull() ?: return@withLock -1
                 currentOffset = 0
                 if (current.isEmpty()) consumed()
             }
@@ -310,7 +310,7 @@ internal class UsbAdbClient(
             current.copyInto(buffer, offset, currentOffset, currentOffset + count)
             currentOffset += count
             if (currentOffset == current.size) { current = byteArrayOf(); currentOffset = 0; consumed() }
-            return count
+            count
         }
 
         override suspend fun write(buffer: ByteArray, offset: Int, length: Int) = streamWriteMutex.withLock {
@@ -341,7 +341,8 @@ internal class UsbAdbClient(
 
         fun factory(context: Context): AdbClient {
             val app = context.applicationContext
-            return UsbAdbClient(FileAdbKeyProvider.create(app), app.getSystemService(Context.USB_SERVICE) as UsbManager)
+            val manager = app.getSystemService(Context.USB_SERVICE) as UsbManager
+            return UsbAdbClient(FileAdbKeyProvider.create(app)) { TvUsbTransport(manager, it) }
         }
     }
 }
