@@ -23,10 +23,28 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
-val stageDexHelper by tasks.registering(Copy::class) {
-    from(rootProject.file("../server/scrcpydex-server.jar"))
-    into(layout.buildDirectory.dir("generated/dexAssets"))
-    doFirst { check(rootProject.file("../server/scrcpydex-server.jar").isFile) }
+abstract class StageDexHelper : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val helper: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun stage() {
+        val destination = outputDir.file("scrcpydex-server.jar").get().asFile
+        destination.parentFile.mkdirs()
+        helper.get().asFile.copyTo(destination, overwrite = true)
+    }
 }
-android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/dexAssets"))
-tasks.named("preBuild").configure { dependsOn(stageDexHelper) }
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        val task = tasks.register<StageDexHelper>("stageDexHelper" + variant.name.replaceFirstChar { it.uppercaseChar() }) {
+            helper.set(rootProject.layout.projectDirectory.file("../server/scrcpydex-server.jar"))
+            outputDir.set(layout.buildDirectory.dir("generated/dexAssets/" + variant.name))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(task, StageDexHelper::outputDir)
+    }
+}

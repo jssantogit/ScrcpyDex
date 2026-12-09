@@ -6,6 +6,9 @@ on:
       - 'android-tv/**'
       - '.github/workflows/android-tv.yml'
   workflow_dispatch:
+concurrency:
+  group: android-tv-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
