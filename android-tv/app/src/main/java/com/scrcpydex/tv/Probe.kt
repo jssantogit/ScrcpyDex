@@ -13,7 +13,7 @@ internal object Probe {
     )
     suspend fun readProperty(client: AdbClient, command: String): String {
         require(commands.any { it.second == command })
-        val channel = client.open("shell:" + command)
+        val channel = client.open("shell:" + command + " && printf '\\nSCRCPYDEX_PROBE_OK\\n'")
         try {
             val output = ByteArrayOutputStream()
             val buffer = ByteArray(4096)
@@ -24,9 +24,17 @@ internal object Probe {
                 check(output.size() <= LIMIT - count) { "Resposta excedeu o limite" }
                 output.write(buffer, 0, count)
             }
-            return output.toString(Charsets.UTF_8.name()).trim()
+            return parseProperty(output.toString(Charsets.UTF_8.name()))
         } finally {
             channel.close()
         }
+    }
+    internal fun parseProperty(output: String): String {
+        val lines = output.trimEnd().lines()
+        check(lines.lastOrNull() == "SCRCPYDEX_PROBE_OK") { "Shell não confirmou conclusão" }
+        val value = lines.dropLast(1).joinToString("\n").trim()
+        check(value.isNotEmpty()) { "Propriedade vazia" }
+        check(value.length <= 4096) { "Propriedade inválida" }
+        return value
     }
 }

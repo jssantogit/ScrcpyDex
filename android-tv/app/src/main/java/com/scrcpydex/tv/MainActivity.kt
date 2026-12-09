@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import ernest.ascrcpy.adb.DefaultAdbClient
+import ernest.ascrcpy.adb.AdbConnectionState
 import ernest.ascrcpy.adb.transport.UsbAdbTransport
 import kotlinx.coroutines.*
 
@@ -151,7 +152,9 @@ class MainActivity : Activity() {
                             stage = "shell ADB"
                             Probe.commands.map { (label, command) ->
                                 "$label: ${Probe.readProperty(client, command)}"
-                            }.joinToString("\n")
+                            }.joinToString("\n").also {
+                                check(client.state.value is AdbConnectionState.Connected) { "Conexão ADB perdida" }
+                            }
                         }
                     } finally {
                         client.close()
