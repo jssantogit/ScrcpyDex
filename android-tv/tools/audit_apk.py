@@ -11,6 +11,12 @@ expected = {
     "assets/scrcpydex-server.jar": (helper.stat().st_size, hashlib.sha256(helper.read_bytes()).hexdigest()),
 }
 lines = [f"apk={apk.name}", f"apk_sha256={hashlib.sha256(apk.read_bytes()).hexdigest()}", f"apk_bytes={apk.stat().st_size}"]
+root = pathlib.Path(__file__).resolve().parents[2]
+for name, source in {
+    "assets/brand/app_transparent.png": root / "assets/app_transparent.png",
+    "assets/devices/s23.png": root / "src/ScrcpyDex.App/Assets/Devices/s23.png",
+}.items():
+    expected[name] = (source.stat().st_size, hashlib.sha256(source.read_bytes()).hexdigest())
 with zipfile.ZipFile(apk) as archive:
     names = archive.namelist()
     assert names.count("AndroidManifest.xml") == 1 and "classes.dex" in names, "Invalid APK"

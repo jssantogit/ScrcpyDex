@@ -3,6 +3,8 @@ package com.scrcpydex.tv.ui
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.util.LruCache
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -30,6 +32,9 @@ internal class TvUi(private val context: Context) {
     val accent=color(R.color.tv_accent)
     private val border=color(R.color.tv_border)
     private val danger=color(R.color.tv_danger)
+    private val artworkCache=object : LruCache<String,Bitmap>(8*1024*1024) {
+        override fun sizeOf(key: String,value: Bitmap): Int=value.byteCount
+    }
     fun dp(n: Int)=(n*context.resources.displayMetrics.density).roundToInt()
     fun column()=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     fun row()=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
@@ -79,7 +84,9 @@ internal class TvUi(private val context: Context) {
         setImage(this,path)
     }
     fun setImage(view: ImageView,path: String?) {
-        val bitmap=path?.let { runCatching { context.assets.open(it).use { input -> BitmapFactory.decodeStream(input) } }.getOrNull() }
+        val bitmap=path?.let { key -> artworkCache.get(key) ?: runCatching {
+            context.assets.open(key).use { input -> BitmapFactory.decodeStream(input) }
+        }.getOrNull()?.also { artworkCache.put(key,it) } }
         if (bitmap!=null) view.setImageBitmap(bitmap) else view.setImageResource(R.drawable.tv_phone)
     }
 }

@@ -1,4 +1,4 @@
-# ScrcpyDeX TV — 0.3.0-alpha
+# ScrcpyDeX TV — 0.3.1-alpha
 
 Native Samsung DeX on Android TV using the existing DeX activator and official scrcpy 5.0.1. No PC/root is required by design; actual device compatibility remains unverified. USB is primary.
 
@@ -14,7 +14,10 @@ Experimental Wi-Fi: use only a trusted private LAN. Enable Wireless debugging, e
 Default Alta qualidade: 1920x1080 / 60 fps / 24 Mbps. Desempenho: 1280x720 / 60 / 8 Mbps; Equilibrado: 1920x1080 / 60 / 16 Mbps; Ultra (experimental): 1920x1080 / 60 / 40 Mbps. Custom profile: 720p/1080p/1440p/2160p, 30/45/60 fps, 1–60 Mbps, H.264 or H.265. Presets use H.264. The selected virtual DeX display is explicitly resized and queried; zero is forbidden. Encoder/device may still limit the delivered resolution/FPS/bitrate. No physical performance claims.
 
 ## Input and playback
-Fullscreen aspect-fit Surface, gamepad UHID, SDK keyboard and mouse, raw stereo PCM. Back opens the session menu; Enter resumes, Back again ends. Menu shows decoder name, decoded FPS, payload rates and estimated A/V timing where available. AudioTrack playback timestamps guide video presentation only within a 60 ms hold budget; stale/incompatible samples fall back to immediate rendering. This is not a measured A/V offset or end-to-end latency result.
+Fullscreen aspect-fit Surface, gamepad UHID, SDK keyboard and mouse, raw stereo PCM. Back opens the session menu with focusable Retomar and Encerrar DeX actions; Back from that menu resumes. Menu shows decoder name, decoded FPS, payload rates and estimated A/V timing where available. AudioTrack playback timestamps guide video presentation only within a 60 ms hold budget; stale/incompatible samples fall back to immediate rendering. This is not a measured A/V offset or end-to-end latency result.
 
 ## Recovery and validation
 An exact owned activator PID/name is journaled by local hash of target serial. A fresh connection attempts targeted recovery, refuses foreign/unconfirmed displays, and avoids global kills. No device-independent recovery guarantee. See [final source audit and physical gates](../docs/ANDROID_TV_FINAL_AUDIT.md). No production/public release authorized.
+
+## Visual identity
+Native Android TV adaptation of desktop Avalonia ThemeColors and ThemeIcons: charcoal and orange, two-column device/controls layout, shared original logo and smartphone artwork staged from existing desktop assets, dedicated TV remote focus, themed settings/pairing dialogs and translucent in-session menu. The palette/icon parity and packaged artwork hashes are checked by CI. Native manual Wi-Fi pairing remains; desktop QR pairing, AcrylicBlur and exact desktop typography are not ported. No physical screenshot or visual smoke yet.

@@ -41,3 +41,7 @@ Compile, unit tests, lint, debug APK, runtime artifact inventory, APK asset veri
 ## Status
 
 Initial implementation and source audit recorded. **Current final-block CI and physical smoke are not yet confirmed.** No claim of real 60 FPS, 24 Mbps delivery, measured latency, or Mi Box compatibility.
+
+## 0.3.1-alpha visual follow-up
+
+User approved reusing the desktop visual identity instead of a Google TV redesign. Android-native two-column layout and stateful device panel, original shared logo and device PNG files staged from desktop, charcoal/orange palette and desktop icon vectors, focused controls for D-pad, and a translucent session menu with explicit resume/stop actions. CI now verifies palette and icon parity and the original artwork inside the APK. No desktop changes. Actual TV layout, focus and overscan are physical smoke gates; QR pairing and AcrylicBlur are not ported. This does not change the prior hardware and dependency gates.

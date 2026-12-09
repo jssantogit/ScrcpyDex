@@ -44,7 +44,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.ImageView
-import android.graphics.Typeface
 import com.scrcpydex.tv.ui.TvUi
 import com.scrcpydex.tv.ui.DeviceArtwork
 import com.scrcpydex.tv.adb.UsbAdbClient
@@ -305,7 +304,7 @@ class MainActivity : Activity() {
 
     private fun deviceName(device: UsbDevice): String {
         if (verifiedUsb == device.deviceName && !verifiedModel.isNullOrBlank()) return DeviceArtwork.displayName(verifiedModel!!)
-        return runCatching { device.productName }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Dispositivo ADB"
+        return runCatching { device.productName }.getOrNull()?.takeIf { it.isNotBlank() }?.let(DeviceArtwork::displayName) ?: "Dispositivo ADB"
     }
 
     private fun fitVideo() {
@@ -330,6 +329,20 @@ class MainActivity : Activity() {
         } else window.decorView.systemUiVisibility = if (enabled) 5894 else 0
     }
 
+    private fun presentDevice(selected: UsbDevice?) {
+        val verified = selected != null && selected.deviceName == verifiedUsb && !verifiedModel.isNullOrBlank()
+        connectionBadge.text=when { selected==null -> "SEM DISPOSITIVO"; verified -> "● ADB VERIFICADO"; else -> "● USB DETECTADO" }
+        connectionBadge.setTextColor(if (selected==null) brand.secondary else brand.accent)
+        deviceTitle.text=selected?.let { deviceName(it) } ?: "Seu Galaxy"
+        deviceSubtitle.text=when {
+            selected==null -> "Conecte via USB ou Wi-Fi"
+            verified -> "USB · diagnóstico concluído"
+            manager.hasPermission(selected) -> "USB · permissão concedida"
+            else -> "USB · autorização necessária"
+        }
+        updateDeviceArtwork(selected?.let { deviceName(it) })
+    }
+
     private fun refresh() {
         if (destroyed) return
         val enabled=job == null && pending == null
@@ -344,12 +357,7 @@ class MainActivity : Activity() {
         if (devices.none { it.deviceName == selectedUsb }) selectedUsb=devices.firstOrNull()?.deviceName
         if (devices.none { it.deviceName == verifiedUsb }) { verifiedUsb=null; verifiedModel=null }
         val selected=devices.firstOrNull { it.deviceName==selectedUsb }
-        connectionBadge.text=if (selected==null) "SEM DISPOSITIVO" else "● USB DETECTADO"
-        connectionBadge.setTextColor(if (selected==null) brand.secondary else brand.accent)
-        deviceTitle.text=selected?.let { deviceName(it) } ?: "Seu Galaxy"
-        deviceSubtitle.text=if (selected==null) "Conecte via USB ou Wi-Fi" else if (manager.hasPermission(selected))
-            "USB · permissão concedida" else "USB · autorização necessária"
-        updateDeviceArtwork(selected?.let { deviceName(it) })
+        presentDevice(selected)
         if (devices.isEmpty()) {
             list.addView(brand.text(if (host) "Nenhum dispositivo ADB encontrado." else "USB Host não anunciado pela TV.",16f,brand.secondary).apply {
                 background=brand.panel(brand.card,14)
@@ -372,13 +380,18 @@ class MainActivity : Activity() {
                 selectedUsb=device.deviceName
                 request(device,false)
             }.apply { tag="device:" + device.deviceName + ":probe"; isEnabled=enabled }
+            val selectOnFocus = View.OnFocusChangeListener { _, focused ->
+                if (focused) { selectedUsb=device.deviceName; presentDevice(device) }
+            }
+            launch.onFocusChangeListener=selectOnFocus
+            test.onFocusChangeListener=selectOnFocus
             row.addView(launch,brand.weighted())
             row.addView(test,brand.weighted(10))
             card.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(10) })
             list.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=brand.dp(8) })
         }
         if (hadListFocus && enabled) {
-            val restore=list.findViewWithTag<View>(focusTag)
+            val restore=focusTag?.let { list.findViewWithTag<View>(it) }
             (restore ?: rescanButton).requestFocus()
         }
     }

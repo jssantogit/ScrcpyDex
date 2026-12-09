@@ -5,6 +5,10 @@ on:
     paths:
       - 'android-tv/**'
       - '.github/workflows/android-tv.yml'
+      - 'assets/app_transparent.png'
+      - 'src/ScrcpyDex.App/Assets/Devices/**'
+      - 'src/ScrcpyDex.App/Styles/ThemeColors.axaml'
+      - 'src/ScrcpyDex.App/Styles/ThemeIcons.axaml'
   workflow_dispatch:
 concurrency:
   group: android-tv-${{ github.ref }}
@@ -32,6 +36,8 @@ jobs:
           test -x "$sdkmanager"
           "$sdkmanager" --sdk_root="$sdk_root" 'platforms;android-36' 'build-tools;36.0.0'
           echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+      - name: Verify desktop visual identity parity
+        run: python3 android-tv/tools/audit_theme.py
       - name: Compile, test, lint, assemble and inventory alpha
         working-directory: android-tv
         run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:auditRuntimeArtifacts
