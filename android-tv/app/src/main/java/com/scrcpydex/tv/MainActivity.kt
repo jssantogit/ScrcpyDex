@@ -68,7 +68,7 @@ class MainActivity : Activity() {
     private lateinit var stopButton: Button
     private lateinit var stage: FrameLayout
     private lateinit var menu: ScrollView
-    private lateinit var overlay: TextView
+    private lateinit var sessionText: TextView
     private lateinit var sessionPanel: LinearLayout
     private lateinit var resumeButton: Button
     private lateinit var brand: TvUi
@@ -233,12 +233,12 @@ class MainActivity : Activity() {
             addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> fitVideo() }
             visibility = View.GONE
         }
-        overlay = brand.text("",17f,brand.primary)
+        sessionText = brand.text("",17f,brand.primary)
         sessionPanel = brand.column().apply {
             background=brand.panel(0xF216161C.toInt(),14)
             setPadding(brand.dp(20),brand.dp(16),brand.dp(20),brand.dp(16))
             addView(brand.text("SCRCPYDEX  /  SESSÃO",13f,brand.accent,true))
-            addView(overlay,LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(8) })
+            addView(sessionText,LinearLayout.LayoutParams(-1,-2).apply { topMargin=brand.dp(8) })
             addView(brand.row().apply {
                 addView(resumeButton,brand.weighted())
                 addView(stopButton,brand.weighted(10))
@@ -281,7 +281,7 @@ class MainActivity : Activity() {
             stage.requestFocus()
         } else {
             sessionPanel.visibility=View.VISIBLE
-            overlay.text=if (menuOpen) sessionSummary() else message
+            sessionText.text=if (menuOpen) sessionSummary() else message
         }
     }
 
@@ -534,7 +534,7 @@ class MainActivity : Activity() {
                                         scope.launch {
                                             if (controls === controlQueue) {
                                                 lastMetrics = stats.label()
-                                                if (menuOpen) overlay.text = sessionSummary()
+                                                if (menuOpen) sessionText.text = sessionSummary()
                                             }
                                         }
                                     }) { message ->
@@ -702,7 +702,7 @@ class MainActivity : Activity() {
                     sessionPanel.visibility=View.VISIBLE
                     stopButton.visibility=View.VISIBLE
                     resumeButton.visibility=View.VISIBLE
-                    overlay.text=sessionSummary()
+                    sessionText.text=sessionSummary()
                     resumeButton.requestFocus()
                 }
             }
