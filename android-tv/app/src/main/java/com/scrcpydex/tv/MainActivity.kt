@@ -276,14 +276,14 @@ class MainActivity : Activity() {
         }
         show("Conectando ADB. Aceite a autorização RSA no Galaxy quando aparecer.")
         job = scope.launch {
-            var stage = "autorização ADB"
+            var connectionStage = "autorização ADB"
             try {
                 val report = withContext(Dispatchers.IO) {
                     val client = UsbAdbClient.factory(applicationContext)
                     try {
                         withTimeout(45_000) {
                             client.connectUsb(device)
-                            stage = "shell ADB"
+                            connectionStage = "shell ADB"
                             Probe.commands.map { (label, command) ->
                                 "$label: ${Probe.readProperty(client, command)}"
                             }.joinToString("\n").also {
@@ -291,7 +291,7 @@ class MainActivity : Activity() {
                             }
                         }.let { properties ->
                             if (streamRequested) {
-                                stage = "sessão DeX"
+                                connectionStage = "sessão DeX"
                                 withContext(Dispatchers.Main) {
                                     stopButton.requestFocus()
                                     withTimeout(5000) {
@@ -330,12 +330,12 @@ class MainActivity : Activity() {
                 }
                 show("ADB USB autorizado; shell respondeu.\n" + report)
             } catch (e: TimeoutCancellationException) {
-                show("Tempo excedido em " + stage + ". Autorize no Galaxy e tente novamente.")
+                show("Tempo excedido em " + connectionStage + ". Autorize no Galaxy e tente novamente.")
             } catch (e: CancellationException) {
                 show("Sessão encerrada.")
                 throw e
             } catch (e: Exception) {
-                show("Falha em " + stage + ": " + e.javaClass.simpleName +
+                show("Falha em " + connectionStage + ": " + e.javaClass.simpleName +
                     ". Confira cabo, depuração USB e autorização.")
             } finally {
                 gamepad = null
