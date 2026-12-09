@@ -14,6 +14,7 @@ import android.content.Context
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import ernest.ascrcpy.adb.crypto.FileAdbKeyProvider
+import com.scrcpydex.tv.adb.AdbPacket.Companion.A_STLS
 import com.scrcpydex.tv.adb.AdbPacket
 import com.scrcpydex.tv.adb.AdbPacket.Companion.A_AUTH
 import com.scrcpydex.tv.adb.AdbPacket.Companion.A_CLSE
@@ -64,10 +65,17 @@ internal class UsbAdbClient(
     private var peerMaxData = AdbPacket.MAX_DATA
 
     override suspend fun connect(endpoint: AdbEndpoint): AdbDevice =
-        throw UnsupportedOperationException("USB-only transport")
+        throw UnsupportedOperationException("Plaintext ADB TCP is disabled")
 
     override suspend fun connectUsb(device: UsbDevice): AdbDevice =
         connectTransport(AdbEndpoint.usb(device), transportFor(device))
+
+    override suspend fun connectWireless(endpoint: AdbEndpoint): AdbDevice {
+        require(!endpoint.usb && PrivateEndpoint.valid(endpoint.host,endpoint.port))
+        val identity = keyProvider as? AdbTlsKeyProvider
+            ?: throw AdbException("Missing TLS identity")
+        return connectTransport(endpoint, TvTlsTransport(endpoint.host,endpoint.port,identity.keyPair))
+    }
 
     internal suspend fun connectTransport(endpoint: AdbEndpoint, newTransport: AdbTransport): AdbDevice = lifecycleMutex.withLock {
         check(!closed.get() && used.compareAndSet(false, true)) { "Use a fresh USB client for each connection" }
@@ -92,15 +100,28 @@ internal class UsbAdbClient(
 
     private suspend fun authenticate(activeTransport: AdbTransport, endpoint: AdbEndpoint): AdbDevice {
         var sentPublicKey = false
+        var tlsNegotiated = false
         while (true) {
             val packet = AdbPacket.readFrom(activeTransport)
             when (packet.command) {
                 A_CNXN -> {
+                    if (activeTransport is TvTlsTransport && !tlsNegotiated)
+                        throw AdbAuthenticationException("Peer did not negotiate TLS")
                     if (packet.arg1 <= 0) throw AdbProtocolException("Invalid peer maxdata: ${packet.arg1}")
                     peerMaxData = minOf(packet.arg1, AdbPacket.MAX_DATA)
                     return parseDevice(endpoint, packet.payload)
                 }
+                A_STLS -> {
+                    if (activeTransport !is TvTlsTransport || tlsNegotiated ||
+                        packet.arg0 != AdbPacket.STLS_VERSION || packet.arg1 != 0 || packet.payload.isNotEmpty())
+                        throw AdbProtocolException("Invalid STLS request")
+                    sendPacket(AdbPacket(A_STLS,AdbPacket.STLS_VERSION,0))
+                    activeTransport.upgrade()
+                    tlsNegotiated = true
+                }
                 A_AUTH -> {
+                    if (activeTransport is TvTlsTransport)
+                        throw AdbAuthenticationException("Wireless endpoint requested legacy authentication")
                     if (packet.arg0 != AdbPacket.AUTH_TOKEN) {
                         throw AdbAuthenticationException("Unsupported ADB authentication challenge")
                     }

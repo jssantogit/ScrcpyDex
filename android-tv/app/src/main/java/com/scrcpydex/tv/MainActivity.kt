@@ -1,6 +1,13 @@
 package com.scrcpydex.tv
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.widget.EditText
+import android.text.InputType
+import com.scrcpydex.tv.adb.PrivateEndpoint
+import ernest.ascrcpy.adb.AdbClient
+import ernest.ascrcpy.adb.AdbEndpoint
+import ernest.ascrcpy.adb.DefaultAdbClient
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -57,6 +64,7 @@ class MainActivity : Activity() {
     private var menuOpen = false
     private var profileIndex = 0
     private lateinit var profileButton: Button
+    private lateinit var wirelessButton: Button
     private var videoWidth = 0
     private var videoHeight = 0
     private var gamepad: GamepadInput? = null
@@ -121,7 +129,7 @@ class MainActivity : Activity() {
         profileButton = Button(this).apply {
             text = TvProfiles.labels[profileIndex]
             setOnClickListener {
-                if (job?.isActive == true || pending != null) return@setOnClickListener
+                if (job != null || pending != null) return@setOnClickListener
                 profileIndex = (profileIndex + 1) % TvProfiles.labels.size
                 text = TvProfiles.labels[profileIndex]
                 getPreferences(MODE_PRIVATE).edit().putInt("profile",profileIndex).apply()
@@ -130,6 +138,11 @@ class MainActivity : Activity() {
         profileIndex = getPreferences(MODE_PRIVATE).getInt("profile",0).coerceIn(0,TvProfiles.labels.lastIndex)
         profileButton.text = TvProfiles.labels[profileIndex]
         root.addView(profileButton)
+        wirelessButton = Button(this).apply {
+            text = "Wi-Fi · parear e conectar"
+            setOnClickListener { wirelessDialog() }
+        }
+        root.addView(wirelessButton)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(list)
         status = TextView(this).apply { textSize = 18f; text = "Selecione um dispositivo." }
@@ -219,6 +232,7 @@ class MainActivity : Activity() {
     private fun refresh() {
         if (destroyed) return
         profileButton.isEnabled = job == null && pending == null
+        wirelessButton.isEnabled = job == null && pending == null
         list.removeAllViews()
         val host = packageManager.hasSystemFeature("android.hardware.usb.host")
         val devices = UsbAdbTransport.discover(manager)
@@ -260,8 +274,51 @@ class MainActivity : Activity() {
     }
 
     private fun startProbe(device: UsbDevice) {
-        if (job?.isActive == true || !manager.hasPermission(device)) return
-        active = device.deviceName
+        if (job != null || !manager.hasPermission(device)) return
+        startConnection(device.deviceName) { client -> client.connectUsb(device) }
+    }
+
+    private fun wirelessDialog() {
+        if (job != null || pending != null) return
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32,12,32,12) }
+        fun field(hint: String, type: Int): EditText = EditText(this).apply {
+            this.hint = hint; inputType = type; isSingleLine = true; form.addView(this)
+        }
+        val host = field("IP do Galaxy (ex.: 192.168.1.20)", InputType.TYPE_CLASS_PHONE)
+        val pairing = field("Porta de pareamento",InputType.TYPE_CLASS_NUMBER)
+        val code = field("Código de 6 dígitos",InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        val port = field("Porta de conexão (tela principal)",InputType.TYPE_CLASS_NUMBER)
+        val dialog = AlertDialog.Builder(this).setTitle("ADB Wi-Fi — experimental")
+            .setMessage("Use somente sua rede privada confiável. O Android autentica a TV pela chave pareada, mas o ADB não verifica de forma independente a identidade do Galaxy. Abra Depuração sem fio > Parear com código e copie o IP e as duas portas.")
+            .setView(form).setNegativeButton("Cancelar",null).setPositiveButton("Parear e conectar",null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val ip = host.text.toString().trim()
+                val pairPort = pairing.text.toString().toIntOrNull() ?: 0
+                val connectPort = port.text.toString().toIntOrNull() ?: 0
+                val password = code.text.toString().trim()
+                if (!PrivateEndpoint.valid(ip,pairPort) || !PrivateEndpoint.valid(ip,connectPort) ||
+                    pairPort == connectPort || !PrivateEndpoint.validCode(password)) {
+                    code.error = "Confira IP privado, portas distintas e código de seis dígitos"
+                    return@setOnClickListener
+                }
+                code.text.clear()
+                dialog.dismiss()
+                streamRequested = true
+                startConnection(null) { client ->
+                    DefaultAdbClient.factory(applicationContext).create().use { pairingClient ->
+                        pairingClient.pairWireless(AdbEndpoint(ip,pairPort),password)
+                    }
+                    client.connectWireless(AdbEndpoint(ip,connectPort))
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun startConnection(deviceName: String?, connect: suspend (AdbClient) -> Unit) {
+        if (job != null) return
+        active = deviceName
         val profile = TvProfiles.profiles[profileIndex]
         menuOpen = false
         val controlQueue = Channel<ByteArray>(64)
@@ -274,15 +331,15 @@ class MainActivity : Activity() {
             preview.visibility = View.VISIBLE
             stopButton.visibility = View.VISIBLE
         }
-        show("Conectando ADB. Aceite a autorização RSA no Galaxy quando aparecer.")
+        show(if (deviceName == null) "Pareando Wi-Fi na rede privada…" else "Conectando ADB. Aceite a autorização RSA no Galaxy quando aparecer.")
         job = scope.launch {
             var connectionStage = "autorização ADB"
             try {
                 val report = withContext(Dispatchers.IO) {
                     val client = UsbAdbClient.factory(applicationContext)
                     try {
-                        withTimeout(45_000) {
-                            client.connectUsb(device)
+                        withTimeout(90_000) {
+                            connect(client)
                             connectionStage = "shell ADB"
                             Probe.commands.map { (label, command) ->
                                 "$label: ${Probe.readProperty(client, command)}"
@@ -336,7 +393,7 @@ class MainActivity : Activity() {
                 throw e
             } catch (e: Exception) {
                 show("Falha em " + connectionStage + ": " + e.javaClass.simpleName +
-                    ". Confira cabo, depuração USB e autorização.")
+                    if (deviceName == null) ". Confira IP, portas e código de pareamento." else ". Confira cabo, depuração USB e autorização.")
             } finally {
                 gamepad = null
                 desktop = null

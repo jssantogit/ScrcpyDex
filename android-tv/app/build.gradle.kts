@@ -22,6 +22,9 @@ android {
 kotlin { jvmToolchain(17) }
 dependencies {
     implementation("com.github.Ernest-su:adb:v0.2.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.2")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.82")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.82")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
 }
