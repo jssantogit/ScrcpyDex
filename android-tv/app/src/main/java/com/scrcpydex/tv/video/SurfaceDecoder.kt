@@ -15,10 +15,12 @@ import java.io.IOException
  * Single-owner decoder. Call from a dedicated worker only, never main thread.
  * No frame queue inside this class; the caller must enforce bounded transport flow.
  */
-internal class SurfaceDecoder(private val surface: Surface) : Closeable {
+internal class SurfaceDecoder(private val surface: Surface, private val clock: com.scrcpydex.tv.session.AudioClock) : Closeable {
     private var codec: MediaCodec? = null
     private val info = MediaCodec.BufferInfo()
     private var started = false
+    var codecName: String = ""
+        private set
     var renderedFrames: Long = 0
         private set
 
@@ -27,26 +29,34 @@ internal class SurfaceDecoder(private val surface: Surface) : Closeable {
         renderedFrames = 0
         check(surface.isValid) { "Surface unavailable" }
         val format = MediaFormat.createVideoFormat(type.mime, session.width, session.height)
-        val hardware = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { entry ->
+        val hardware = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { entry ->
             !entry.isEncoder && Build.VERSION.SDK_INT >= 29 && entry.isHardwareAccelerated &&
                 entry.supportedTypes.any { it.equals(type.mime, true) } &&
                 runCatching { entry.getCapabilitiesForType(type.mime).isFormatSupported(format) }.getOrDefault(false)
         }
-        val candidate = if (hardware != null) MediaCodec.createByCodecName(hardware.name)
-            else MediaCodec.createDecoderByType(type.mime)
-        codec = candidate
-        try {
-            if (Build.VERSION.SDK_INT >= 30 && runCatching {
-                candidate.codecInfo.getCapabilitiesForType(type.mime)
-                    .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
-            }.getOrDefault(false)) format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-            candidate.configure(format, surface, null, 0)
-            candidate.start()
-            started = true
-        } catch (e: Exception) {
-            close()
-            throw e
+        var failure: Exception? = null
+        for (name in hardware.map { it.name } + listOf(null)) {
+            for (lowLatency in listOf(true,false)) {
+                try {
+                    val candidate = if (name != null) MediaCodec.createByCodecName(name) else MediaCodec.createDecoderByType(type.mime)
+                    codec = candidate
+                    val candidateFormat = MediaFormat.createVideoFormat(type.mime,session.width,session.height)
+                    if (lowLatency && Build.VERSION.SDK_INT >= 30 && runCatching {
+                        candidate.codecInfo.getCapabilitiesForType(type.mime)
+                            .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
+                    }.getOrDefault(false)) candidateFormat.setInteger(MediaFormat.KEY_LOW_LATENCY,1)
+                    candidate.configure(candidateFormat,surface,null,0)
+                    candidate.start()
+                    started = true
+                    codecName = candidate.name
+                    return
+                } catch (e: Exception) {
+                    failure = e
+                    close()
+                }
+            }
         }
+        throw IOException("No compatible decoder for " + type.mime, failure)
     }
 
     /** Drain output while waiting for input; timeout is explicit rather than dropping compressed frames. */
@@ -81,7 +91,9 @@ internal class SurfaceDecoder(private val surface: Surface) : Closeable {
                 MediaCodec.INFO_OUTPUT_FORMAT_CHANGED, MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
                 else -> if (index >= 0) {
                     val render = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
-                    active.releaseOutputBuffer(index, render)
+                    val target = if (render && renderedFrames > 0) clock.targetNano(info.presentationTimeUs) else null
+                    if (target != null) active.releaseOutputBuffer(index,target)
+                    else active.releaseOutputBuffer(index, render)
                     if (render) { rendered++; renderedFrames++ }
                 }
             }

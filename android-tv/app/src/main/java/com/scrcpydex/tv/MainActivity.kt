@@ -34,6 +34,11 @@ import com.scrcpydex.tv.input.GamepadInput
 import kotlinx.coroutines.channels.Channel
 import com.scrcpydex.tv.session.DexSession
 import com.scrcpydex.tv.protocol.TvProfiles
+import com.scrcpydex.tv.protocol.StreamProfile
+import com.scrcpydex.tv.protocol.VideoCodec
+import com.scrcpydex.tv.session.UsbIdentity
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -63,7 +68,13 @@ class MainActivity : Activity() {
     private var desktop: DesktopInput? = null
     private var menuOpen = false
     private var lastMetrics = ""
-    private var profileIndex = 0
+    private var profileIndex = TvProfiles.DEFAULT_INDEX
+    private var customProfile = TvProfiles.profiles[TvProfiles.DEFAULT_INDEX]
+    private var foreground = false
+    private var activeUsbIdentity: UsbIdentity? = null
+    private var connectedImage = false
+    private var reconnectTicket: UsbIdentity? = null
+    private var reconnectJob: Job? = null
     private lateinit var profileButton: Button
     private lateinit var wirelessButton: Button
     private var videoWidth = 0
@@ -82,18 +93,19 @@ class MainActivity : Activity() {
             val device = usbDevice(intent) ?: return
             when (intent.action) {
                 action -> {
-                    if (pending != device.deviceName) return
+                    if (pending != device.deviceName || !foreground) return
                     pending = null
                     if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                         && manager.hasPermission(device)) startProbe(device)
-                    else show("Permissão USB recusada. Selecione novamente para tentar.")
+                    else { streamRequested = false; show("Permissão USB recusada. Selecione novamente para tentar.") }
                     refresh()
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     if (pending == device.deviceName) pending = null
                     if (active == device.deviceName) {
+                        reconnectTicket = if (streamRequested && connectedImage && foreground) activeUsbIdentity else null
                         job?.cancel()
-                        show("USB desconectado. Aguarde a limpeza e reconecte.")
+                        show("USB desconectado. Encerrando sessão…")
                     }
                     refresh()
                 }
@@ -131,13 +143,20 @@ class MainActivity : Activity() {
             text = TvProfiles.labels[profileIndex]
             setOnClickListener {
                 if (job != null || pending != null) return@setOnClickListener
-                profileIndex = (profileIndex + 1) % TvProfiles.labels.size
-                text = TvProfiles.labels[profileIndex]
-                getPreferences(MODE_PRIVATE).edit().putInt("profile",profileIndex).apply()
+                cancelReconnect()
+                profileDialog()
             }
         }
-        profileIndex = getPreferences(MODE_PRIVATE).getInt("profile",0).coerceIn(0,TvProfiles.labels.lastIndex)
-        profileButton.text = TvProfiles.labels[profileIndex]
+        val settings = getPreferences(MODE_PRIVATE)
+        // v2 uses new indexes; do not reinterpret the previous three-profile selection.
+        profileIndex = settings.getInt("profile_v2",TvProfiles.DEFAULT_INDEX).coerceIn(0,TvProfiles.CUSTOM_INDEX)
+        customProfile = runCatching {
+            StreamProfile(settings.getInt("custom_size",1920),settings.getInt("custom_fps",60),
+                settings.getInt("custom_bitrate",24_000_000),
+                VideoCodec.valueOf(settings.getString("custom_codec","H264") ?: "H264"),
+                audio=true,control=true)
+        }.getOrDefault(TvProfiles.profiles[TvProfiles.DEFAULT_INDEX])
+        updateProfileLabel()
         root.addView(profileButton)
         wirelessButton = Button(this).apply {
             text = "Wi-Fi · parear e conectar"
@@ -255,7 +274,8 @@ class MainActivity : Activity() {
     }
 
     private fun request(device: UsbDevice, stream: Boolean) {
-        if (job?.isActive == true || pending != null) return
+        if (job != null || pending != null || !foreground) return
+        cancelReconnect()
         streamRequested = stream
         if (manager.hasPermission(device)) startProbe(device)
         else {
@@ -268,6 +288,7 @@ class MainActivity : Activity() {
                 show("Aguardando permissão USB na Mi Box.")
             } catch (e: Exception) {
                 pending = null
+                streamRequested = false
                 show("Falha ao solicitar permissão USB: " + e.javaClass.simpleName)
             }
             refresh()
@@ -276,11 +297,13 @@ class MainActivity : Activity() {
 
     private fun startProbe(device: UsbDevice) {
         if (job != null || !manager.hasPermission(device)) return
+        activeUsbIdentity = usbIdentity(device)
         startConnection(device.deviceName) { client -> client.connectUsb(device) }
     }
 
     private fun wirelessDialog() {
-        if (job != null || pending != null) return
+        if (job != null || pending != null || !foreground) return
+        cancelReconnect()
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32,12,32,12) }
         fun field(hint: String, type: Int): EditText = EditText(this).apply {
             this.hint = hint; inputType = type; isSingleLine = true; form.addView(this)
@@ -291,8 +314,17 @@ class MainActivity : Activity() {
         val port = field("Porta de conexão (tela principal)",InputType.TYPE_CLASS_NUMBER)
         val dialog = AlertDialog.Builder(this).setTitle("ADB Wi-Fi — experimental")
             .setMessage("Use somente sua rede privada confiável. O Android autentica a TV pela chave pareada, mas o ADB não verifica de forma independente a identidade do Galaxy. Abra Depuração sem fio > Parear com código e copie o IP e as duas portas.")
-            .setView(form).setNegativeButton("Cancelar",null).setPositiveButton("Parear e conectar",null).create()
+            .setView(form).setNegativeButton("Cancelar",null).setNeutralButton("Já pareado",null).setPositiveButton("Parear e conectar",null).create()
         dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val ip = host.text.toString().trim()
+                val connectPort = port.text.toString().toIntOrNull() ?: 0
+                if (!PrivateEndpoint.valid(ip,connectPort)) { port.error = "Confira IP privado e porta de conexão"; return@setOnClickListener }
+                code.text.clear()
+                dialog.dismiss()
+                streamRequested = true
+                startConnection(null) { client -> client.connectWireless(AdbEndpoint(ip,connectPort)) }
+            }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val ip = host.text.toString().trim()
                 val pairPort = pairing.text.toString().toIntOrNull() ?: 0
@@ -320,7 +352,9 @@ class MainActivity : Activity() {
     private fun startConnection(deviceName: String?, connect: suspend (AdbClient) -> Unit) {
         if (job != null) return
         active = deviceName
-        val profile = TvProfiles.profiles[profileIndex]
+        val profile = selectedProfile()
+        connectedImage = false
+        if (deviceName == null) activeUsbIdentity = null
         menuOpen = false
         lastMetrics = ""
         val controlQueue = Channel<ByteArray>(64)
@@ -381,6 +415,7 @@ class MainActivity : Activity() {
                                                 if (!ok) job?.cancel()
                                                 ok
                                             }
+                                            connectedImage = true
                                             gamepad = GamepadInput(send)
                                             desktop = DesktopInput(send).apply { geometry(videoWidth,videoHeight) }
                                         }
@@ -398,10 +433,10 @@ class MainActivity : Activity() {
             } catch (e: TimeoutCancellationException) {
                 show("Tempo excedido em " + connectionStage + ". Autorize no Galaxy e tente novamente.")
             } catch (e: CancellationException) {
-                show("Sessão encerrada.")
+                show(if (reconnectTicket != null) "Aguardando reconexão USB…" else "Sessão encerrada.")
                 throw e
             } catch (e: Exception) {
-                show("Falha em " + connectionStage + ": " + e.javaClass.simpleName +
+                show("Falha em " + connectionStage + ": " + (e.message?.take(160) ?: e.javaClass.simpleName) +
                     if (deviceName == null) ". Confira IP, portas e código de pareamento." else ". Confira cabo, depuração USB e autorização.")
             } finally {
                 gamepad = null
@@ -409,6 +444,8 @@ class MainActivity : Activity() {
                 controls = null
                 controlQueue.cancel()
                 active = null
+                activeUsbIdentity = null
+                connectedImage = false
                 job = null
                 streamRequested = false
                 menuOpen = false
@@ -421,9 +458,101 @@ class MainActivity : Activity() {
                 fullScreen(false)
                 window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 refresh()
+                val ticket = reconnectTicket
+                reconnectTicket = null
+                if (ticket != null && foreground && !destroyed) scheduleReconnect(ticket)
             }
         }
         refresh()
+    }
+
+    private fun usbIdentity(device: UsbDevice): UsbIdentity? {
+        if (!manager.hasPermission(device)) return null
+        val serial = runCatching { device.serialNumber }.getOrNull() ?: return null
+        return UsbIdentity.create(device.vendorId,device.productId,serial)
+    }
+
+    private fun cancelReconnect() {
+        reconnectTicket = null
+        reconnectJob?.cancel()
+        reconnectJob = null
+    }
+
+    private fun scheduleReconnect(identity: UsbIdentity) {
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            show("Reconecte o mesmo Galaxy em até 30 segundos (autorização USB necessária).")
+            repeat(60) {
+                if (!foreground || destroyed || job != null || pending != null) return@launch
+                val candidates = UsbAdbTransport.discover(manager).filter { usbIdentity(it) == identity }
+                if (candidates.size == 1) {
+                    reconnectJob = null
+                    streamRequested = true
+                    startProbe(candidates.single())
+                    return@launch
+                }
+                delay(500)
+            }
+            reconnectJob = null
+            show("Reconexão automática indisponível. Selecione o Galaxy e autorize novamente.")
+        }
+    }
+
+    private fun selectedProfile(): StreamProfile =
+        if (profileIndex == TvProfiles.CUSTOM_INDEX) customProfile else TvProfiles.profiles[profileIndex]
+
+    private fun updateProfileLabel() {
+        profileButton.text = if (profileIndex == TvProfiles.CUSTOM_INDEX)
+            "Personalizado · " + TvProfiles.describe(customProfile) else TvProfiles.labels[profileIndex]
+    }
+
+    private fun saveProfile() {
+        getPreferences(MODE_PRIVATE).edit().putInt("profile_v2",profileIndex)
+            .putInt("custom_size",customProfile.maxSize).putInt("custom_fps",customProfile.fps)
+            .putInt("custom_bitrate",customProfile.bitrate).putString("custom_codec",customProfile.codec.name).apply()
+        updateProfileLabel()
+    }
+
+    private fun profileDialog() {
+        AlertDialog.Builder(this).setTitle("Perfil de transmissão")
+            .setSingleChoiceItems(TvProfiles.labels.toTypedArray(),profileIndex) { dialog,which ->
+                dialog.dismiss()
+                if (which == TvProfiles.CUSTOM_INDEX) customDialog()
+                else { profileIndex = which; saveProfile() }
+            }.setNegativeButton("Cancelar",null).show()
+    }
+
+    private fun customDialog() {
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28,12,28,12) }
+        fun choice(label: String, values: List<String>, selected: Int): Spinner {
+            form.addView(TextView(this).apply { text = label })
+            return Spinner(this).apply {
+                adapter = ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,values)
+                setSelection(selected.coerceIn(0,values.lastIndex)); form.addView(this)
+            }
+        }
+        val resolutions = TvProfiles.resolutions
+        val fpsValues = TvProfiles.frameRates
+        val resolution = choice("Resolução alvo (16:9)",resolutions.map { "${it} × ${it*9/16}" },resolutions.indexOf(customProfile.maxSize))
+        val fps = choice("Limite FPS",fpsValues.map { it.toString() },fpsValues.indexOf(customProfile.fps))
+        val codec = choice("Codec",listOf("H.264","H.265"),customProfile.codec.ordinal)
+        form.addView(TextView(this).apply { text = "Bitrate de vídeo (1–60 Mbps)" })
+        val bitrate = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText((customProfile.bitrate/1_000_000).toString()); isSingleLine = true }
+        form.addView(bitrate)
+        val dialog = AlertDialog.Builder(this).setTitle("Perfil personalizado").setView(form)
+            .setNegativeButton("Cancelar",null).setPositiveButton("Salvar",null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val rate = bitrate.text.toString().toIntOrNull()
+                if (rate == null || rate !in 1..60) { bitrate.error = "Informe 1 a 60"; return@setOnClickListener }
+                customProfile = StreamProfile(resolutions[resolution.selectedItemPosition],fpsValues[fps.selectedItemPosition],
+                    rate*1_000_000,VideoCodec.entries[codec.selectedItemPosition],audio=true,control=true)
+                profileIndex = TvProfiles.CUSTOM_INDEX
+                saveProfile()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -435,7 +564,7 @@ class MainActivity : Activity() {
                     menuOpen = true
                     stopButton.visibility = View.VISIBLE
                     stopButton.requestFocus()
-                    overlay.text = "Enter: retomar · Voltar: encerrar"
+                    overlay.text = "Enter: retomar · Voltar: encerrar\n" + lastMetrics
                     overlay.visibility = View.VISIBLE
                 }
             }
@@ -472,13 +601,20 @@ class MainActivity : Activity() {
         if (!hasFocus) { gamepad?.releaseAll(); desktop?.releaseAll() }
     }
 
+    override fun onStart() { super.onStart(); foreground = true }
+
     override fun onStop() {
-        if (streamRequested) job?.cancel()
+        foreground = false
+        cancelReconnect()
+        pending = null
+        if (job == null) streamRequested = false
+        job?.cancel()
         super.onStop()
     }
 
     override fun onDestroy() {
         destroyed = true
+        cancelReconnect()
         inputs.unregisterInputDeviceListener(inputListener)
         unregisterReceiver(receiver)
         scope.cancel()

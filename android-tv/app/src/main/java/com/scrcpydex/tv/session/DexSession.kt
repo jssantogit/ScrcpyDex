@@ -32,11 +32,17 @@ internal class DexSession(private val client: AdbClient, private val context: Co
         var audio: AdbChannel? = null
         var control: AdbChannel? = null
         val metrics = SessionMetrics()
+        val clock = AudioClock()
         val scid = SecureRandom().nextInt(Int.MAX_VALUE - 1) + 1
         try {
             onStatus("Ativando Samsung DeX…")
             val id = withTimeout(40_000) {
                 assets.open("scrcpydex-server.jar").use { activator.start(it) }
+            }
+            onStatus("Configurando resolução do DeX…")
+            withTimeout(5000) {
+                val output = client.shell(ServerCommand.displaySize(id,profile) + " && echo SCRCPYDEX_SIZE_OK").text()
+                check(output.trimEnd().lineSequence().lastOrNull() == "SCRCPYDEX_SIZE_OK") { "Não foi possível configurar a resolução do DeX" }
             }
             onStatus("DeX display " + id + "; iniciando servidor…")
             val jar = assets.open("scrcpy-server-v5.0.1").use { it.readBytes() }
@@ -99,7 +105,7 @@ internal class DexSession(private val client: AdbClient, private val context: Co
             }
             val audioJob = a?.let { channel ->
                 launch(Dispatchers.IO) {
-                    RawAudio.play(WireSource { b, o, n -> channel.read(b, o, n) }) { size -> metrics.audioBytes(size) }
+                    RawAudio.play(WireSource { b, o, n -> channel.read(b, o, n) },clock) { size -> metrics.audioBytes(size) }
                 }
             }
             val frames = Channel<Frame>(1)
@@ -118,7 +124,7 @@ internal class DexSession(private val client: AdbClient, private val context: Co
             // A single decoder worker owns MediaCodec. Periodic draining also presents
             // the last frame when the remote display becomes static.
             withContext(Dispatchers.IO) {
-                SurfaceDecoder(surface).use { decoder ->
+                SurfaceDecoder(surface,clock).use { decoder ->
                     var configured = false
                     var rendered = false
                     var firstFrameDeadline = System.nanoTime() + 15_000_000_000L
@@ -132,6 +138,7 @@ internal class DexSession(private val client: AdbClient, private val context: Co
                             when (val header = frame.header) {
                                 is StreamHeader.Session -> {
                                     decoder.configure(codec, header)
+                                    metrics.decoder(decoder.codecName)
                                     previousRendered = 0L
                                     firstFrameDeadline = System.nanoTime() + 15_000_000_000L
                                     onGeometry(header.width, header.height)
@@ -151,7 +158,7 @@ internal class DexSession(private val client: AdbClient, private val context: Co
                             if (delta > 0) metrics.frames(delta)
                             previousRendered = decoder.renderedFrames
                         }
-                        metrics.snapshot()?.let(onMetrics)
+                        metrics.snapshot(clock.skewMs())?.let(onMetrics)
                         if (!rendered && System.nanoTime() >= firstFrameDeadline)
                             throw IOException("Nenhuma imagem DeX em 15 segundos")
                         if (configured && decoder.renderedFrames > 0 && !rendered) {

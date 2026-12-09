@@ -5,18 +5,23 @@ import java.util.Locale
 internal data class StreamProfile(
     val maxSize: Int = 1920,
     val fps: Int = 60,
-    val bitrate: Int = 8_000_000,
+    val bitrate: Int = 24_000_000,
     val codec: VideoCodec = VideoCodec.H264,
     val audio: Boolean = false,
     val control: Boolean = false
 ) {
     init {
-        require(maxSize in 640..3840 && fps in 15..60 && bitrate in 1_000_000..30_000_000)
+        require(maxSize in 640..3840 && fps in 15..60 && bitrate in 1_000_000..60_000_000)
     }
 }
 
 internal object ServerCommand {
     const val PATH = "/data/local/tmp/scrcpydex-tv-scrcpy-server.jar"
+    fun displaySize(displayId: Int, profile: StreamProfile): String {
+        require(displayId > 0)
+        // Only the newly activated DeX display is resized. Never alter display zero.
+        return "wm size " + profile.maxSize + "x" + (profile.maxSize*9/16) + " -d " + displayId
+    }
     fun socket(scid: Int): String {
         require(scid in 1..Int.MAX_VALUE)
         return "localabstract:scrcpy_" + String.format(Locale.ROOT, "%08x", scid)
