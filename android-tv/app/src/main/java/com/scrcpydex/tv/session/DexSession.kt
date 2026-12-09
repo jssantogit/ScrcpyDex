@@ -22,7 +22,7 @@ internal class DexSession(private val client: AdbClient, private val assets: Ass
     private data class Frame(val header: StreamHeader, val payload: ByteArray? = null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    suspend fun run(surface: Surface, profile: StreamProfile, controls: Channel<ByteArray>, onStatus: (String) -> Unit) = coroutineScope {
+    suspend fun run(surface: Surface, profile: StreamProfile, controls: Channel<ByteArray>, onGeometry: (Int, Int) -> Unit, onStatus: (String) -> Unit) = coroutineScope {
         val activator = DexActivation(client, this)
         var process: AdbChannel? = null
         var video: AdbChannel? = null
@@ -125,6 +125,8 @@ internal class DexSession(private val client: AdbClient, private val assets: Ass
                             when (val header = frame.header) {
                                 is StreamHeader.Session -> {
                                     decoder.configure(codec, header)
+                                    onGeometry(header.width, header.height)
+                                    rendered = false
                                     configured = true
                                     onStatus("DeX " + header.width + "x" + header.height + " — aguardando imagem")
                                 }

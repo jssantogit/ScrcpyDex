@@ -13,6 +13,13 @@ import android.os.Bundle
 import android.view.SurfaceView
 import android.view.SurfaceHolder
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.Gravity
+import android.widget.FrameLayout
+import android.graphics.Color
+import com.scrcpydex.tv.input.DesktopInput
+import com.scrcpydex.tv.protocol.ContentRect
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.hardware.input.InputManager
@@ -43,6 +50,12 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var preview: SurfaceView
     private lateinit var stopButton: Button
+    private lateinit var stage: FrameLayout
+    private lateinit var menu: ScrollView
+    private lateinit var overlay: TextView
+    private var desktop: DesktopInput? = null
+    private var videoWidth = 0
+    private var videoHeight = 0
     private var gamepad: GamepadInput? = null
     private var controls: Channel<ByteArray>? = null
     private val inputs by lazy { getSystemService(INPUT_SERVICE) as InputManager }
@@ -90,7 +103,7 @@ class MainActivity : Activity() {
             setPadding(48, 32, 48, 32)
         }
         root.addView(TextView(this).apply {
-            text = "ScrcpyDeX TV — Diagnóstico USB"
+            text = "ScrcpyDeX TV"
             textSize = 26f
         })
         root.addView(TextView(this).apply {
@@ -111,7 +124,7 @@ class MainActivity : Activity() {
             visibility = View.GONE
             setOnClickListener { job?.cancel() }
         }
-        root.addView(stopButton)
+
         preview = SurfaceView(this).apply {
             visibility = View.GONE
             holder.addCallback(object : SurfaceHolder.Callback {
@@ -122,8 +135,25 @@ class MainActivity : Activity() {
                 }
             })
         }
-        root.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.72).toInt()))
-        setContentView(ScrollView(this).apply { addView(root) })
+        stage = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(preview,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
+            addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> fitVideo() }
+            visibility = View.GONE
+        }
+        overlay = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0xAA000000.toInt())
+            setPadding(20,12,20,12)
+            textSize = 16f
+        }
+        stage.addView(overlay,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        stage.addView(stopButton,FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM or Gravity.END))
+        menu = ScrollView(this).apply { addView(root) }
+        setContentView(FrameLayout(this).apply {
+            addView(menu,FrameLayout.LayoutParams(-1,-1))
+            addView(stage,FrameLayout.LayoutParams(-1,-1))
+        })
         val filter = IntentFilter().apply {
             addAction(action)
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
@@ -139,7 +169,35 @@ class MainActivity : Activity() {
         refresh()
     }
 
-    private fun show(message: String) { if (!destroyed) status.text = message }
+    private fun show(message: String) {
+        if (destroyed) return
+        status.text = message
+        overlay.text = message + " · Voltar: menu"
+        overlay.visibility = if (message == "DeX conectado") View.GONE else View.VISIBLE
+        if (message == "DeX conectado") stopButton.visibility = View.GONE
+    }
+
+    private fun fitVideo() {
+        if (stage.width <= 0 || stage.height <= 0 || videoWidth <= 0 || videoHeight <= 0) return
+        val rect = ContentRect.fit(stage.width,stage.height,videoWidth,videoHeight)
+        val lp = preview.layoutParams as FrameLayout.LayoutParams
+        if (lp.width != rect.width || lp.height != rect.height) {
+            lp.width = rect.width
+            lp.height = rect.height
+            preview.layoutParams = lp
+        }
+    }
+    @Suppress("DEPRECATION")
+    private fun fullScreen(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.let {
+                if (enabled) {
+                    it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    it.hide(WindowInsets.Type.systemBars())
+                } else it.show(WindowInsets.Type.systemBars())
+            }
+        } else window.decorView.systemUiVisibility = if (enabled) 5894 else 0
+    }
 
     private fun refresh() {
         if (destroyed) return
@@ -189,6 +247,10 @@ class MainActivity : Activity() {
         val controlQueue = Channel<ByteArray>(64)
         if (streamRequested) {
             controls = controlQueue
+            menu.visibility = View.GONE
+            stage.visibility = View.VISIBLE
+            fullScreen(true)
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             preview.visibility = View.VISIBLE
             stopButton.visibility = View.VISIBLE
         }
@@ -217,14 +279,24 @@ class MainActivity : Activity() {
                                     }
                                 }
                                 DexSession(client, assets).run(preview.holder.surface,
-                                    StreamProfile(audio = true, control = true), controlQueue) { message ->
+                                    StreamProfile(audio = true, control = true), controlQueue, { width,height ->
+                                        scope.launch {
+                                            if (controls === controlQueue) {
+                                                videoWidth = width; videoHeight = height
+                                                desktop?.geometry(width,height)
+                                                fitVideo()
+                                            }
+                                        }
+                                    }) { message ->
                                     scope.launch {
                                         if (controls === controlQueue && message == "DeX conectado" && gamepad == null) {
-                                            gamepad = GamepadInput { bytes ->
+                                            val send: (ByteArray) -> Boolean = { bytes ->
                                                 val ok = controlQueue.trySend(bytes).isSuccess
                                                 if (!ok) job?.cancel()
                                                 ok
                                             }
+                                            gamepad = GamepadInput(send)
+                                            desktop = DesktopInput(send).apply { geometry(videoWidth,videoHeight) }
                                         }
                                         if (controls === controlQueue) show(message)
                                     }
@@ -247,6 +319,7 @@ class MainActivity : Activity() {
                     ". Confira cabo, depuração USB e autorização.")
             } finally {
                 gamepad = null
+                desktop = null
                 controls = null
                 controlQueue.cancel()
                 active = null
@@ -254,21 +327,52 @@ class MainActivity : Activity() {
                 streamRequested = false
                 preview.visibility = View.GONE
                 stopButton.visibility = View.GONE
+                stage.visibility = View.GONE
+                menu.visibility = View.VISIBLE
+                videoWidth = 0; videoHeight = 0
+                preview.layoutParams = FrameLayout.LayoutParams(-1,-1,Gravity.CENTER)
+                fullScreen(false)
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 refresh()
             }
         }
         refresh()
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        gamepad?.key(event) == true || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (streamRequested && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                if (stopButton.visibility == View.VISIBLE) job?.cancel()
+                else {
+                    gamepad?.releaseAll(); desktop?.releaseAll()
+                    stopButton.visibility = View.VISIBLE
+                    stopButton.requestFocus()
+                    overlay.text = "Voltar novamente: encerrar DeX"
+                    overlay.visibility = View.VISIBLE
+                }
+            }
+            return true
+        }
+        if (stopButton.visibility != View.VISIBLE &&
+            (gamepad?.key(event) == true || desktop?.key(event) == true)) return true
+        return super.dispatchKeyEvent(event)
+    }
 
+    private fun pointer(event: MotionEvent): Boolean {
+        if (stopButton.visibility == View.VISIBLE || videoWidth <= 0 || videoHeight <= 0 ||
+            stage.width <= 0 || stage.height <= 0) return false
+        return desktop?.motion(event,ContentRect.fit(stage.width,stage.height,videoWidth,videoHeight)) == true
+    }
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        gamepad?.motion(event) == true || super.dispatchGenericMotionEvent(event)
+        (stopButton.visibility != View.VISIBLE && gamepad?.motion(event) == true) ||
+            pointer(event) || super.dispatchGenericMotionEvent(event)
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+        pointer(event) || super.dispatchTouchEvent(event)
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) gamepad?.releaseAll()
+        if (!hasFocus) { gamepad?.releaseAll(); desktop?.releaseAll() }
     }
 
     override fun onStop() {
