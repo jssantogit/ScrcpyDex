@@ -78,7 +78,7 @@ internal class GamepadInput(private val send: (ByteArray) -> Boolean) {
         if (event.actionMasked != MotionEvent.ACTION_MOVE || !event.isFromSource(InputDevice.SOURCE_JOYSTICK)) return false
         val pad = get(device) ?: return false
         fun axis(vararg axes: Int, trigger: Boolean = false): Float {
-            val range = axes.firstNotNullOfOrNull { device.getMotionRange(it, event.source) } ?: return 0f
+            val range = axes.asSequence().mapNotNull { axis -> device.getMotionRange(axis, event.source) }.firstOrNull() ?: return 0f
             val raw = event.getAxisValue(range.axis)
             if (!raw.isFinite() || range.max <= range.min) return 0f
             if (trigger) return ((raw - range.min) / (range.max - range.min)).coerceIn(0f,1f)
