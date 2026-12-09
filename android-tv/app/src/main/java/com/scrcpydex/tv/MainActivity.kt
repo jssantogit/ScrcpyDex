@@ -26,7 +26,7 @@ import android.hardware.input.InputManager
 import com.scrcpydex.tv.input.GamepadInput
 import kotlinx.coroutines.channels.Channel
 import com.scrcpydex.tv.session.DexSession
-import com.scrcpydex.tv.protocol.StreamProfile
+import com.scrcpydex.tv.protocol.TvProfiles
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -54,6 +54,9 @@ class MainActivity : Activity() {
     private lateinit var menu: ScrollView
     private lateinit var overlay: TextView
     private var desktop: DesktopInput? = null
+    private var menuOpen = false
+    private var profileIndex = 0
+    private lateinit var profileButton: Button
     private var videoWidth = 0
     private var videoHeight = 0
     private var gamepad: GamepadInput? = null
@@ -115,6 +118,18 @@ class MainActivity : Activity() {
             setOnClickListener { refresh() }
             requestFocus()
         })
+        profileButton = Button(this).apply {
+            text = TvProfiles.labels[profileIndex]
+            setOnClickListener {
+                if (job?.isActive == true || pending != null) return@setOnClickListener
+                profileIndex = (profileIndex + 1) % TvProfiles.labels.size
+                text = TvProfiles.labels[profileIndex]
+                getPreferences(MODE_PRIVATE).edit().putInt("profile",profileIndex).apply()
+            }
+        }
+        profileIndex = getPreferences(MODE_PRIVATE).getInt("profile",0).coerceIn(0,TvProfiles.labels.lastIndex)
+        profileButton.text = TvProfiles.labels[profileIndex]
+        root.addView(profileButton)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(list)
         status = TextView(this).apply { textSize = 18f; text = "Selecione um dispositivo." }
@@ -149,6 +164,7 @@ class MainActivity : Activity() {
         }
         stage.addView(overlay,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         stage.addView(stopButton,FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM or Gravity.END))
+        stage.isFocusableInTouchMode = true
         menu = ScrollView(this).apply { addView(root) }
         setContentView(FrameLayout(this).apply {
             addView(menu,FrameLayout.LayoutParams(-1,-1))
@@ -174,7 +190,8 @@ class MainActivity : Activity() {
         status.text = message
         overlay.text = message + " · Voltar: menu"
         overlay.visibility = if (message == "DeX conectado") View.GONE else View.VISIBLE
-        if (message == "DeX conectado") stopButton.visibility = View.GONE
+        if (message == "DeX conectado" && !menuOpen) { stopButton.visibility = View.GONE; stage.requestFocus() }
+        if (menuOpen) { overlay.text = "Enter: retomar · Voltar: encerrar"; overlay.visibility = View.VISIBLE }
     }
 
     private fun fitVideo() {
@@ -201,6 +218,7 @@ class MainActivity : Activity() {
 
     private fun refresh() {
         if (destroyed) return
+        profileButton.isEnabled = job == null && pending == null
         list.removeAllViews()
         val host = packageManager.hasSystemFeature("android.hardware.usb.host")
         val devices = UsbAdbTransport.discover(manager)
@@ -244,6 +262,8 @@ class MainActivity : Activity() {
     private fun startProbe(device: UsbDevice) {
         if (job?.isActive == true || !manager.hasPermission(device)) return
         active = device.deviceName
+        val profile = TvProfiles.profiles[profileIndex]
+        menuOpen = false
         val controlQueue = Channel<ByteArray>(64)
         if (streamRequested) {
             controls = controlQueue
@@ -279,7 +299,7 @@ class MainActivity : Activity() {
                                     }
                                 }
                                 DexSession(client, assets).run(preview.holder.surface,
-                                    StreamProfile(audio = true, control = true), controlQueue, { width,height ->
+                                    profile, controlQueue, { width,height ->
                                         scope.launch {
                                             if (controls === controlQueue) {
                                                 videoWidth = width; videoHeight = height
@@ -325,6 +345,7 @@ class MainActivity : Activity() {
                 active = null
                 job = null
                 streamRequested = false
+                menuOpen = false
                 preview.visibility = View.GONE
                 stopButton.visibility = View.GONE
                 stage.visibility = View.GONE
@@ -345,11 +366,21 @@ class MainActivity : Activity() {
                 if (stopButton.visibility == View.VISIBLE) job?.cancel()
                 else {
                     gamepad?.releaseAll(); desktop?.releaseAll()
+                    menuOpen = true
                     stopButton.visibility = View.VISIBLE
                     stopButton.requestFocus()
-                    overlay.text = "Voltar novamente: encerrar DeX"
+                    overlay.text = "Enter: retomar · Voltar: encerrar"
                     overlay.visibility = View.VISIBLE
                 }
+            }
+            return true
+        }
+        if (menuOpen && event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER)) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                menuOpen = false
+                stopButton.visibility = View.GONE
+                overlay.visibility = View.GONE
+                stage.requestFocus()
             }
             return true
         }

@@ -24,6 +24,7 @@ internal class SurfaceDecoder(private val surface: Surface) : Closeable {
 
     fun configure(type: VideoCodec, session: StreamHeader.Session) {
         close()
+        renderedFrames = 0
         check(surface.isValid) { "Surface unavailable" }
         val format = MediaFormat.createVideoFormat(type.mime, session.width, session.height)
         val hardware = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { entry ->

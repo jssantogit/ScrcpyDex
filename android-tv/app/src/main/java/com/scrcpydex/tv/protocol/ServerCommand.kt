@@ -30,6 +30,6 @@ internal object ServerCommand {
             "video_codec=" + profile.codec.option, "max_size=" + profile.maxSize,
             "max_fps=" + profile.fps, "video_bit_rate=" + profile.bitrate,
             "audio_codec=raw", "send_device_meta=true", "send_dummy_byte=true",
-            "send_stream_meta=true", "send_frame_meta=true").joinToString(" ")
+            "send_stream_meta=true", "send_frame_meta=true", "clipboard_autosync=false").joinToString(" ")
     }
 }

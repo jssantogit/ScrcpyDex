@@ -5,6 +5,7 @@ import ernest.ascrcpy.adb.AdbChannel
 import java.io.Closeable
 import java.io.InputStream
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.*
 
 /** Recognizes the exact success token emitted by the shared helper, not generic Desktop displays. */
@@ -20,6 +21,8 @@ internal class DexActivation(private val client: AdbClient, private val scope: C
         const val PATH = "/data/local/tmp/scrcpydex-tv-activator.jar"
         private const val MAX_LINE = 8192
     }
+    private val processName = "scrcpydex.tv." + UUID.randomUUID().toString().replace("-", "")
+    @Volatile private var processId: Int? = null
     private var shell: AdbChannel? = null
     private var reader: Job? = null
     private val ready = CompletableDeferred<Int>()
@@ -37,8 +40,7 @@ internal class DexActivation(private val client: AdbClient, private val scope: C
                 "Existing ScrcpyDeX display or unavailable display inventory"
             }
             client.push(helper, PATH)
-            val channel = client.open("shell:CLASSPATH=" + PATH +
-                " app_process /data/local/tmp com.scrcpydex.server.Server activate")
+            val channel = client.open("shell:" + OwnedProcess.launch(processName, PATH))
             shell = channel
             reader = scope.launch(Dispatchers.IO) {
                 try {
@@ -51,6 +53,7 @@ internal class DexActivation(private val client: AdbClient, private val scope: C
                         for (i in 0 until count) {
                             val c = (buffer[i].toInt() and 255).toChar()
                             if (c == '\n') {
+                                OwnedProcess.pid(line.toString())?.let { if (processId == null) processId = it }
                                 DexMarker.id(line.toString())?.let { ready.complete(it) }
                                 line.setLength(0)
                             } else {
@@ -73,8 +76,23 @@ internal class DexActivation(private val client: AdbClient, private val scope: C
                 check(!ended.isCompleted) { "Activator exited after announcing display" }
             }
         } catch (e: Throwable) {
-            close()
+            stop()
             throw e
+        }
+    }
+
+    suspend fun stop() {
+        // A named, PID-verified process is the only remote process we may signal.
+        // On a detached cable the best-effort command fails and the shell is still closed.
+        try {
+            val pid = processId
+            if (pid != null) withContext(NonCancellable) {
+                withTimeoutOrNull(3000) {
+                    runCatching { client.shell(OwnedProcess.stop(processName,pid)) }
+                }
+            }
+        } finally {
+            close()
         }
     }
 

@@ -49,9 +49,27 @@ internal class DesktopInput(private val send: (ByteArray) -> Boolean) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_MOVE,
             MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE,
             MotionEvent.ACTION_CANCEL -> {
-                buttons = if (event.actionMasked == MotionEvent.ACTION_CANCEL) 0 else event.buttonState
-                send(PointerProtocol.touch(event.actionMasked,x,y,remoteWidth,remoteHeight,
-                    buttons != 0,event.actionButton,buttons))
+                val previous = buttons
+                val next = if (event.actionMasked == MotionEvent.ACTION_CANCEL) 0 else event.buttonState
+                val released = previous and next.inv()
+                val pressed = next and previous.inv()
+                // scrcpy generates Android BUTTON_PRESS/RELEASE itself from DOWN/UP.
+                // Deduplicate Android's paired DOWN/BUTTON_PRESS and UP/BUTTON_RELEASE.
+                var current = previous
+                for (bit in listOf(1,2,4,8,16)) {
+                    if (released and bit != 0) {
+                        current = current and bit.inv()
+                        send(PointerProtocol.touch(MotionEvent.ACTION_UP,x,y,remoteWidth,remoteHeight,current != 0,bit,current))
+                    }
+                    if (pressed and bit != 0) {
+                        current = current or bit
+                        send(PointerProtocol.touch(MotionEvent.ACTION_DOWN,x,y,remoteWidth,remoteHeight,true,bit,current))
+                    }
+                }
+                buttons = next
+                if (event.actionMasked == MotionEvent.ACTION_MOVE || event.actionMasked == MotionEvent.ACTION_HOVER_MOVE)
+                    send(PointerProtocol.touch(if (buttons == 0) MotionEvent.ACTION_HOVER_MOVE else MotionEvent.ACTION_MOVE,
+                        x,y,remoteWidth,remoteHeight,buttons != 0,0,buttons))
             }
             else -> return false
         }
@@ -61,7 +79,11 @@ internal class DesktopInput(private val send: (ByteArray) -> Boolean) {
         keys.toMap().forEach { (code,meta) -> send(PointerProtocol.key(1,code,0,meta)) }
         keys.clear()
         if (buttons != 0) last?.let { (x,y) ->
-            send(PointerProtocol.touch(MotionEvent.ACTION_CANCEL,x,y,remoteWidth,remoteHeight,false,0,0))
+            var current = buttons
+            for (bit in listOf(1,2,4,8,16)) if (current and bit != 0) {
+                current = current and bit.inv()
+                send(PointerProtocol.touch(MotionEvent.ACTION_UP,x,y,remoteWidth,remoteHeight,current != 0,bit,current))
+            }
         }
         buttons = 0
     }

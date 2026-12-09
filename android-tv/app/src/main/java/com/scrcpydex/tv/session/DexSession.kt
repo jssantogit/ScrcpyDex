@@ -156,7 +156,7 @@ internal class DexSession(private val client: AdbClient, private val assets: Ass
             runCatching { audio?.close() }
             runCatching { video?.close() }
             runCatching { process?.close() }
-            runCatching { activator.close() }
+            runCatching { activator.stop() }
         }
     }
 
