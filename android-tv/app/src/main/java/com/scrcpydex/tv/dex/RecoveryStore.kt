@@ -44,7 +44,8 @@ internal class RecoveryStore private constructor(private val prefs: SharedPrefer
     companion object {
         suspend fun forDevice(context: Context,client: AdbClient): RecoveryStore {
             val serial = client.shell("getprop ro.serialno").text().trim()
-            check(serial.length in 1..128 && serial.all { it.isLetterOrDigit() || it in "._-" }) {
+            check(serial.length in 1..128 && !serial.equals("unknown",true) && !serial.all { it == '0' } &&
+                serial.all { it.isLetterOrDigit() || it in "._-" }) {
                 "Unable to determine device identity for safe session recovery"
             }
             val hash = MessageDigest.getInstance("SHA-256").digest(serial.toByteArray())

@@ -9,7 +9,7 @@ import ernest.ascrcpy.adb.AdbProtocolException
 import ernest.ascrcpy.adb.transport.AdbTransport
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class AdbPacket(
     val command: Int,
@@ -18,6 +18,7 @@ internal data class AdbPacket(
     val payload: ByteArray = byteArrayOf(),
 ) {
     suspend fun writeTo(transport: AdbTransport, checksumRequired: Boolean = true) {
+        require(payload.size <= MAX_DATA)
         val header = ByteBuffer.allocate(HEADER_SIZE).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(command)
             .putInt(arg0)
@@ -61,7 +62,8 @@ internal data class AdbPacket(
             if (magic != (command xor -1)) throw AdbProtocolException("Invalid ADB packet magic")
             if (length !in 0..MAX_DATA) throw AdbProtocolException("Invalid ADB payload length: $length")
             val payload = ByteArray(length)
-            if (length > 0) withTimeout(5000) { transport.readExactly(payload) }
+            if (length > 0 && withTimeoutOrNull(5000) { transport.readExactly(payload); true } != true)
+                throw AdbProtocolException("ADB payload timed out")
             // Since protocol 0x01000001 peers may omit checksums and send zero.
             if (checksum != 0 && checksum != payload.sumOf { it.toUByte().toInt() }) {
                 throw AdbProtocolException("Invalid ADB payload checksum")

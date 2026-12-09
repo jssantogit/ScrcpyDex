@@ -36,6 +36,7 @@ internal object RawAudio {
             track.play()
             var totalFrames = 0L
             val timestamp = AudioTimestamp()
+            var lastTimestampPoll = 0L
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val header = StreamProtocol.readHeader(source, false) as StreamHeader.Media
@@ -54,8 +55,12 @@ internal object RawAudio {
                         offset += written
                         totalFrames += written / 4
                     }
-                    if (track.getTimestamp(timestamp))
-                        clock.update(header.ptsUs,packetStart,timestamp.framePosition,timestamp.nanoTime)
+                    val now = System.nanoTime()
+                    if (now-lastTimestampPoll >= 20_000_000L) {
+                        lastTimestampPoll = now
+                        if (track.getTimestamp(timestamp))
+                            clock.update(header.ptsUs,packetStart,timestamp.framePosition,timestamp.nanoTime)
+                    }
                 }
             }
         } finally {

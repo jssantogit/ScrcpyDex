@@ -11,8 +11,8 @@ android {
         applicationId = "com.scrcpydex.tv"
         minSdk = 26
         targetSdk = 33
-        versionCode = 1
-        versionName = "0.2.0-alpha"
+        versionCode = 2
+        versionName = "0.3.0-alpha"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -93,5 +93,35 @@ androidComponents {
             outputDir.set(layout.buildDirectory.dir("generated/scrcpyAssets/" + variant.name))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(server, StageScrcpyServer::outputDir)
+    }
+}
+
+/** Evidence for audit; hashes record resolved bytes, not an independently trusted lockfile. */
+tasks.register("auditRuntimeArtifacts") {
+    val runtime = configurations.named("debugRuntimeClasspath")
+    val report = layout.buildDirectory.file("reports/audit/runtime-artifacts.tsv")
+    outputs.file(report)
+    outputs.upToDateWhen { false }
+    doLast {
+        val file = report.get().asFile
+        file.parentFile.mkdirs()
+        val artifacts = runtime.get().incoming.artifacts.artifacts.sortedBy { it.id.componentIdentifier.displayName + ":" + it.file.name }
+        check(artifacts.isNotEmpty()) { "No runtime dependencies resolved" }
+        file.bufferedWriter().use { writer ->
+            writer.appendLine("component\tartifact\tbytes\tsha256")
+            for (artifact in artifacts) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                artifact.file.inputStream().use { input ->
+                    val bytes = ByteArray(65536)
+                    while (true) {
+                        val count = input.read(bytes)
+                        if (count < 0) break
+                        digest.update(bytes,0,count)
+                    }
+                }
+                val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+                writer.appendLine(listOf(artifact.id.componentIdentifier.displayName,artifact.file.name,artifact.file.length(),hash).joinToString("\t"))
+            }
+        }
     }
 }

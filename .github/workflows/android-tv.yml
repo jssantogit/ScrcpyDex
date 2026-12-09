@@ -1,4 +1,4 @@
-name: Android TV USB probe
+name: Android TV alpha
 on:
   push:
     branches: [feat/android-tv-client]
@@ -32,11 +32,23 @@ jobs:
           test -x "$sdkmanager"
           "$sdkmanager" --sdk_root="$sdk_root" 'platforms;android-36' 'build-tools;36.0.0'
           echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
-      - name: Compile, test, lint and assemble diagnostic APK
+      - name: Compile, test, lint, assemble and inventory alpha
         working-directory: android-tv
-        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:auditRuntimeArtifacts
+      - name: Verify packaged APK and create audit summary
+        run: python3 android-tv/tools/audit_apk.py android-tv/app/build/outputs/apk/debug/app-debug.apk server/scrcpydex-server.jar android-tv/app/build/reports/audit/apk.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: ScrcpyDeX-TV-USB-Probe
+          name: ScrcpyDeX-TV-Alpha
           path: android-tv/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Upload audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScrcpyDeX-TV-Audit
+          path: |
+            android-tv/app/build/reports/audit/
+            android-tv/app/build/test-results/testDebugUnitTest/
+            android-tv/app/build/reports/lint-results-debug.*
+          if-no-files-found: warn

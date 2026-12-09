@@ -1,20 +1,20 @@
-# ScrcpyDeX TV — experimental Android TV alpha
+# ScrcpyDeX TV — 0.3.0-alpha
 
-Native Samsung DeX on Android TV via ADB, using the shared DeX activator and the official scrcpy 5.0.1 server. No PC/root required by the design; physical compatibility is still unverified. USB is the primary transport.
+Native Samsung DeX on Android TV using the existing DeX activator and official scrcpy 5.0.1. No PC/root is required by design; actual device compatibility remains unverified. USB is primary.
 
 ## Build
-JDK 17, Gradle 9.1.0, SDK 36, AGP 9.0.1. From android-tv: `gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`. The build verifies the official scrcpy server size and SHA-256; the client checks the local and remote hashes before launch.
+JDK 17, Gradle 9.1.0, SDK 36, AGP 9.0.1. From android-tv: `gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:auditRuntimeArtifacts`. CI verifies both packaged server assets and publishes APK, lint/tests and an inventory of resolved runtime artifact SHA-256 values.
 
-## USB
-Enable USB debugging, attach a data cable, authorize on the TV and Galaxy, and choose Testar USB or Iniciar DeX. Close other DeX sessions first.
+## Connection
+USB: enable USB debugging on the Galaxy, attach a data cable, authorize on the TV and phone, choose Testar USB or Iniciar DeX. Do not run another DeX host concurrently. On a confirmed streaming-session detach, the foreground TV app waits up to 30 seconds to reconnect to the same already-authorized USB descriptor identity (vendor/product/serial). Missing permission, ambiguous serial or different device requires manual selection.
 
-## Experimental Wi-Fi
-Use only a trusted private LAN. On the Galaxy enable Wireless debugging; enter the private IPv4 address, temporary pairing port, six-digit code and separate connection port in the TV dialog. Pairing uses the upstream ADB SPAKE2 implementation and the existing RSA identity. The session requires STLS and TLS 1.3 and uses the same bounded multiplexer as USB. No legacy TCP/5555 fallback, public address or automatic discovery. As in the AOSP host protocol, the phone verifies the paired client key; the client does not independently authenticate the phone certificate. Do not use an untrusted or shared network. Pairing is requested for each new wireless session; no pairing code is persisted. See https://android.googlesource.com/platform/packages/modules/adb/+/HEAD/docs/dev/adb_wifi.md and https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/android14-release/transport.cpp.
+Experimental Wi-Fi: use only a trusted private LAN. Enable Wireless debugging, enter the private IPv4 address, pairing port, six-digit code and distinct connection port. Alternatively select Já pareado with the current connection IP/port. The pairing code is never persisted. ADB STLS and TLS 1.3 are required, no public DNS, plain TCP, or 5555 fallback. The phone authenticates the paired client; as in AOSP ADB the client does not independently authenticate the phone certificate. No unattended wireless reconnection. Do not use untrusted/shared networks.
 
-## Video and input
-Fullscreen aspect-fit Surface, three initial profiles (1920/60/8 Mbps; 1280/60/6 Mbps; 1920/30/12 Mbps), raw stereo PCM audio, gamepad UHID, SDK keyboard and mouse input. Back opens the session menu, Enter resumes, Back again ends. The menu displays decoder output FPS and payload rates, not measured end-to-end latency. A first-frame deadline detects startup stalls without treating an idle static display as failure.
+## Profiles
+Default Alta qualidade: 1920x1080 / 60 fps / 24 Mbps. Desempenho: 1280x720 / 60 / 8 Mbps; Equilibrado: 1920x1080 / 60 / 16 Mbps; Ultra (experimental): 1920x1080 / 60 / 40 Mbps. Custom profile: 720p/1080p/1440p/2160p, 30/45/60 fps, 1–60 Mbps, H.264 or H.265. Presets use H.264. The selected virtual DeX display is explicitly resized and queried; zero is forbidden. Encoder/device may still limit the delivered resolution/FPS/bitrate. No physical performance claims.
 
-## Recovery
-The app journals the exact owned activator name/PID keyed by a local hash of the target serial, and only signals a matching process. A new session on that device attempts recovery of the saved process before activation. If a foreign or unconfirmed display remains, it refuses to start; it does not issue a global disconnect or kill. Physical verification of shell teardown, cable detach and reconnect remains necessary. Automatic transport reconnection, measured A/V synchronization and physical latency benchmarks are not implemented.
+## Input and playback
+Fullscreen aspect-fit Surface, gamepad UHID, SDK keyboard and mouse, raw stereo PCM. Back opens the session menu; Enter resumes, Back again ends. Menu shows decoder name, decoded FPS, payload rates and estimated A/V timing where available. AudioTrack playback timestamps guide video presentation only within a 60 ms hold budget; stale/incompatible samples fall back to immediate rendering. This is not a measured A/V offset or end-to-end latency result.
 
-See ../docs/ANDROID_TV_ARCHITECTURE.md and THIRD_PARTY_NOTICES.md. Experimental only; no release readiness implied.
+## Recovery and validation
+An exact owned activator PID/name is journaled by local hash of target serial. A fresh connection attempts targeted recovery, refuses foreign/unconfirmed displays, and avoids global kills. No device-independent recovery guarantee. See [final source audit and physical gates](../docs/ANDROID_TV_FINAL_AUDIT.md). No production/public release authorized.
