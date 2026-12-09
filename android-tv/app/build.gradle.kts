@@ -9,7 +9,7 @@ android {
         minSdk = 26
         targetSdk = 33
         versionCode = 1
-        versionName = "0.1.0-usb-probe"
+        versionName = "0.2.0-alpha"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -39,6 +39,43 @@ abstract class StageDexHelper : DefaultTask() {
     }
 }
 
+abstract class StageScrcpyServer : DefaultTask() {
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun stage() {
+        val destination = outputDir.file("scrcpy-server-v5.0.1").get().asFile
+        destination.parentFile.mkdirs()
+        val temporary = destination.resolveSibling(destination.name + ".tmp")
+        try {
+            val connection = java.net.URI("https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1").toURL().openConnection()
+            connection.connectTimeout = 15000
+            connection.readTimeout = 30000
+            connection.getInputStream().use { input ->
+                temporary.outputStream().use { output ->
+                    val bytes = ByteArray(8192)
+                    var size = 0
+                    while (true) {
+                        val count = input.read(bytes)
+                        if (count < 0) break
+                        size += count
+                        check(size <= 733930) { "Unexpected server size" }
+                        output.write(bytes, 0, count)
+                    }
+                    check(size == 733930) { "Incomplete scrcpy server" }
+                }
+            }
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(temporary.readBytes())
+                .joinToString("") { "%02x".format(it.toInt() and 255) }
+            check(digest == "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536") { "scrcpy server SHA-256 mismatch" }
+            temporary.copyTo(destination, overwrite = true)
+        } finally {
+            temporary.delete()
+        }
+    }
+}
+
 androidComponents {
     onVariants(selector().all()) { variant ->
         val task = tasks.register<StageDexHelper>("stageDexHelper" + variant.name.replaceFirstChar { it.uppercaseChar() }) {
@@ -46,5 +83,9 @@ androidComponents {
             outputDir.set(layout.buildDirectory.dir("generated/dexAssets/" + variant.name))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(task, StageDexHelper::outputDir)
+        val server = tasks.register<StageScrcpyServer>("stageScrcpyServer" + variant.name.replaceFirstChar { it.uppercaseChar() }) {
+            outputDir.set(layout.buildDirectory.dir("generated/scrcpyAssets/" + variant.name))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(server, StageScrcpyServer::outputDir)
     }
 }

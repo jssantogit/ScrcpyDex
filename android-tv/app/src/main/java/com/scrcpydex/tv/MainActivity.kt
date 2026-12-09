@@ -10,6 +10,11 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
+import android.view.SurfaceView
+import android.view.SurfaceHolder
+import android.view.View
+import com.scrcpydex.tv.session.DexSession
+import com.scrcpydex.tv.protocol.StreamProfile
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -29,6 +34,10 @@ class MainActivity : Activity() {
     private var active: String? = null
     private var job: Job? = null
     private var destroyed = false
+    private var streamRequested = false
+    private lateinit var root: LinearLayout
+    private lateinit var preview: SurfaceView
+    private lateinit var stopButton: Button
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -63,7 +72,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 32, 48, 32)
         }
@@ -84,6 +93,23 @@ class MainActivity : Activity() {
         root.addView(list)
         status = TextView(this).apply { textSize = 18f; text = "Selecione um dispositivo." }
         root.addView(status)
+        stopButton = Button(this).apply {
+            text = "Encerrar DeX"
+            visibility = View.GONE
+            setOnClickListener { job?.cancel() }
+        }
+        root.addView(stopButton)
+        preview = SurfaceView(this).apply {
+            visibility = View.GONE
+            holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: SurfaceHolder) = Unit
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    if (streamRequested) job?.cancel()
+                }
+            })
+        }
+        root.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.72).toInt()))
         setContentView(ScrollView(this).apply { addView(root) })
         val filter = IntentFilter().apply {
             addAction(action)
@@ -113,13 +139,19 @@ class MainActivity : Activity() {
             list.addView(Button(this).apply {
                 text = "Testar USB — %04X:%04X".format(device.vendorId, device.productId)
                 isEnabled = job?.isActive != true && pending == null
-                setOnClickListener { request(device) }
+                setOnClickListener { request(device, false) }
+            })
+            list.addView(Button(this).apply {
+                text = "Iniciar DeX — %04X:%04X".format(device.vendorId, device.productId)
+                isEnabled = job?.isActive != true && pending == null
+                setOnClickListener { request(device, true) }
             })
         }
     }
 
-    private fun request(device: UsbDevice) {
+    private fun request(device: UsbDevice, stream: Boolean) {
         if (job?.isActive == true || pending != null) return
+        streamRequested = stream
         if (manager.hasPermission(device)) startProbe(device)
         else {
             pending = device.deviceName
@@ -140,6 +172,7 @@ class MainActivity : Activity() {
     private fun startProbe(device: UsbDevice) {
         if (job?.isActive == true || !manager.hasPermission(device)) return
         active = device.deviceName
+        if (streamRequested) { preview.visibility = View.VISIBLE; stopButton.visibility = View.VISIBLE }
         show("Conectando ADB. Aceite a autorização RSA no Galaxy quando aparecer.")
         job = scope.launch {
             var stage = "autorização ADB"
@@ -155,6 +188,21 @@ class MainActivity : Activity() {
                             }.joinToString("\n").also {
                                 check(client.state.value is AdbConnectionState.Connected) { "Conexão ADB perdida" }
                             }
+                        }.let { properties ->
+                            if (streamRequested) {
+                                stage = "sessão DeX"
+                                withContext(Dispatchers.Main) {
+                                    stopButton.requestFocus()
+                                    withTimeout(5000) {
+                                        while (!preview.holder.surface.isValid) delay(50)
+                                    }
+                                }
+                                DexSession(client, assets).run(preview.holder.surface,
+                                    StreamProfile(audio = true)) { message ->
+                                    scope.launch { show(message) }
+                                }
+                            }
+                            properties
                         }
                     } finally {
                         client.close()
@@ -164,6 +212,7 @@ class MainActivity : Activity() {
             } catch (e: TimeoutCancellationException) {
                 show("Tempo excedido em " + stage + ". Autorize no Galaxy e tente novamente.")
             } catch (e: CancellationException) {
+                show("Sessão encerrada.")
                 throw e
             } catch (e: Exception) {
                 show("Falha em " + stage + ": " + e.javaClass.simpleName +
@@ -171,6 +220,9 @@ class MainActivity : Activity() {
             } finally {
                 active = null
                 job = null
+                streamRequested = false
+                preview.visibility = View.GONE
+                stopButton.visibility = View.GONE
                 refresh()
             }
         }
