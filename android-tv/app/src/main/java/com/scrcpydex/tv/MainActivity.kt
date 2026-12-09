@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var status: TextView
     private var pending: String? = null
+    private var deferredPermission: UsbDevice? = null
     private var active: String? = null
     private var job: Job? = null
     private var destroyed = false
@@ -93,15 +94,18 @@ class MainActivity : Activity() {
             val device = usbDevice(intent) ?: return
             when (intent.action) {
                 action -> {
-                    if (pending != device.deviceName || !foreground) return
+                    if (pending != device.deviceName) return
                     pending = null
                     if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-                        && manager.hasPermission(device)) startProbe(device)
+                        && manager.hasPermission(device)) {
+                        if (foreground) startProbe(device) else deferredPermission = device
+                    }
                     else { streamRequested = false; show("Permissão USB recusada. Selecione novamente para tentar.") }
                     refresh()
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
-                    if (pending == device.deviceName) pending = null
+                    if (pending == device.deviceName) { pending = null; streamRequested = false }
+                    if (deferredPermission?.deviceName == device.deviceName) { deferredPermission = null; streamRequested = false }
                     if (active == device.deviceName) {
                         reconnectTicket = if (streamRequested && connectedImage && foreground) activeUsbIdentity else null
                         job?.cancel()
@@ -296,7 +300,7 @@ class MainActivity : Activity() {
     }
 
     private fun startProbe(device: UsbDevice) {
-        if (job != null || !manager.hasPermission(device)) return
+        if (job != null || !foreground || !manager.hasPermission(device) || !manager.deviceList.containsKey(device.deviceName)) return
         activeUsbIdentity = usbIdentity(device)
         startConnection(device.deviceName) { client -> client.connectUsb(device) }
     }
@@ -436,7 +440,9 @@ class MainActivity : Activity() {
                 show(if (reconnectTicket != null) "Aguardando reconexão USB…" else "Sessão encerrada.")
                 throw e
             } catch (e: Exception) {
-                show("Falha em " + connectionStage + ": " + (e.message?.take(160) ?: e.javaClass.simpleName) +
+                if (deviceName != null && streamRequested && connectedImage && foreground && !manager.deviceList.containsKey(deviceName))
+                    reconnectTicket = activeUsbIdentity
+                show("Falha em " + connectionStage + ": " + e.javaClass.simpleName +
                     if (deviceName == null) ". Confira IP, portas e código de pareamento." else ". Confira cabo, depuração USB e autorização.")
             } finally {
                 gamepad = null
@@ -601,19 +607,30 @@ class MainActivity : Activity() {
         if (!hasFocus) { gamepad?.releaseAll(); desktop?.releaseAll() }
     }
 
-    override fun onStart() { super.onStart(); foreground = true }
+    override fun onStart() {
+        super.onStart()
+        foreground = true
+        deferredPermission?.let { device ->
+            deferredPermission = null
+            if (manager.hasPermission(device) && manager.deviceList.containsKey(device.deviceName)) startProbe(device)
+            else streamRequested = false
+        }
+    }
 
     override fun onStop() {
         foreground = false
         cancelReconnect()
-        pending = null
-        if (job == null) streamRequested = false
+        // A system USB authorization dialog can stop this activity. Keep only the
+        // explicit pending request; never start streaming until foreground again.
+        if (job == null && pending == null && deferredPermission == null) streamRequested = false
         job?.cancel()
         super.onStop()
     }
 
     override fun onDestroy() {
         destroyed = true
+        deferredPermission = null
+        pending = null
         cancelReconnect()
         inputs.unregisterInputDeviceListener(inputListener)
         unregisterReceiver(receiver)

@@ -41,8 +41,9 @@ internal class DexSession(private val client: AdbClient, private val context: Co
             }
             onStatus("Configurando resolução do DeX…")
             withTimeout(5000) {
-                val output = client.shell(ServerCommand.displaySize(id,profile) + " && echo SCRCPYDEX_SIZE_OK").text()
-                check(output.trimEnd().lineSequence().lastOrNull() == "SCRCPYDEX_SIZE_OK") { "Não foi possível configurar a resolução do DeX" }
+                val output = client.shell(ServerCommand.displaySize(id,profile) + " && wm size -d " + id + " && echo SCRCPYDEX_SIZE_OK").text()
+                check(output.trimEnd().lineSequence().lastOrNull() == "SCRCPYDEX_SIZE_OK" &&
+                    output.contains(profile.maxSize.toString() + "x" + (profile.maxSize*9/16))) { "Não foi possível confirmar a resolução do DeX" }
             }
             onStatus("DeX display " + id + "; iniciando servidor…")
             val jar = assets.open("scrcpy-server-v5.0.1").use { it.readBytes() }

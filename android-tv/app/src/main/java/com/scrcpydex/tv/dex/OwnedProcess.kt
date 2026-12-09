@@ -22,7 +22,8 @@ internal object OwnedProcess {
         require(validName(name) && pid > 1)
         val cmd = "/proc/" + pid + "/cmdline"
         val matches = "[ \"$(tr '\\000' '\\n' < " + cmd + " 2>/dev/null | head -n 1)\" = '" + name + "' ]"
-        return "if " + matches + "; then kill -TERM " + pid + " || exit 1; fi; " +
+        return "if [ -e /proc/" + pid + " ] && [ ! -r " + cmd + " ]; then exit 1; fi; " +
+            "if " + matches + "; then kill -TERM " + pid + " || exit 1; fi; " +
             "i=0; while " + matches + "; do i=$((i+1)); [ \"\$i\" -lt 10 ] || exit 1; sleep 0.2; done; " +
             "printf '\\n" + CLEAN + "\\n'"
     }

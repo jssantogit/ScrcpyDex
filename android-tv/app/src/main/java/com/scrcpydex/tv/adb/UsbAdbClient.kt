@@ -63,6 +63,7 @@ internal class UsbAdbClient(
     private var scope: CoroutineScope? = null
     private var readerJob: Job? = null
     private var peerMaxData = AdbPacket.MAX_DATA
+    @Volatile private var checksumRequired = true
 
     override suspend fun connect(endpoint: AdbEndpoint): AdbDevice =
         throw UnsupportedOperationException("Plaintext ADB TCP is disabled")
@@ -109,6 +110,7 @@ internal class UsbAdbClient(
                         throw AdbAuthenticationException("Peer did not negotiate TLS")
                     if (packet.arg1 <= 0) throw AdbProtocolException("Invalid peer maxdata: ${packet.arg1}")
                     peerMaxData = minOf(packet.arg1, AdbPacket.MAX_DATA)
+                    checksumRequired = packet.arg0 < AdbPacket.VERSION
                     return parseDevice(endpoint, packet.payload)
                 }
                 A_STLS -> {
@@ -267,7 +269,14 @@ internal class UsbAdbClient(
     }
 
     private suspend fun sendPacket(packet: AdbPacket) = writeMutex.withLock {
-        packet.writeTo(checkNotNull(transport) { "ADB client is not connected" })
+        val active = checkNotNull(transport) { "ADB client is not connected" }
+        // If a write is interrupted halfway, the framing is no longer trustworthy.
+        try {
+            withTimeout(6000) { packet.writeTo(active, checksumRequired) }
+        } catch (error: Throwable) {
+            runCatching { active.close() }
+            throw error
+        }
     }
 
     override fun close() {
@@ -340,8 +349,9 @@ internal class UsbAdbClient(
             val end = offset + length
             while (position < end) {
                 val count = minOf(peerMaxData, end - position)
-                sendWindow.receiveCatching().getOrNull()
-                    ?: throw AdbException("ADB stream closed while writing")
+                val credit = sendWindow.receiveCatching()
+                credit.exceptionOrNull()?.let { throw it }
+                credit.getOrNull() ?: throw AdbException("ADB stream closed while writing")
                 sendPacket(AdbPacket(A_WRTE, localId, remoteId, buffer.copyOfRange(position, position + count)))
                 position += count
             }

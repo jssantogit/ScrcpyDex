@@ -15,6 +15,7 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.os.Build
 import ernest.ascrcpy.adb.AdbException
 import java.io.EOFException
 import kotlinx.coroutines.Dispatchers
@@ -59,13 +60,14 @@ internal class TvUsbTransport(
             var position = offset
             while (position < offset + length) {
                 currentCoroutineContext().ensureActive()
-                if (connection !== active || !manager.deviceList.containsKey(device.deviceName))
+                if (connection !== active)
                     throw EOFException("USB ADB device detached")
                 val count = active.bulkTransfer(endpoint, buffer, position,
-                    minOf(MAX_TRANSFER, offset + length - position), TIMEOUT_MS)
+                    minOf(readChunkSize, offset + length - position), TIMEOUT_MS)
                 // Android bulkTransfer returns -1 both on timeout and on errors. On an
                 // attached device a header may remain idle; mid-packet errors are fatal.
                 if (count <= 0) {
+                    if (!manager.deviceList.containsKey(device.deviceName)) throw EOFException("USB ADB device detached")
                     if (position != offset || length != 24)
                         throw EOFException("USB ADB interrupted packet")
                     continue
@@ -85,12 +87,18 @@ internal class TvUsbTransport(
             while (position < offset + length) {
                 currentCoroutineContext().ensureActive()
                 val count = active.bulkTransfer(endpoint, buffer, position,
-                    minOf(MAX_TRANSFER, offset + length - position), WRITE_TIMEOUT_MS)
+                    minOf(WRITE_CHUNK, offset + length - position), WRITE_TIMEOUT_MS)
                 if (count < 0 || (count == 0 && ++emptyTransfers >= 3)) {
                     throw AdbException("USB ADB write failed or timed out")
                 }
                 if (count > 0) emptyTransfers = 0
                 position += count
+            }
+            // USB ADB host must delimit a packet-aligned transfer with ZLP.
+            // Reference: AOSP docs/dev/zero_length_packet.md. Do not send one per chunk.
+            if (UsbTransferPolicy.needsZlp(length,endpoint.maxPacketSize)) {
+                val result = active.bulkTransfer(endpoint, ByteArray(0),0,WRITE_TIMEOUT_MS)
+                if (result != 0) throw AdbException("USB ADB zero-length transfer failed")
             }
         }
     }
@@ -111,7 +119,9 @@ internal class TvUsbTransport(
     }
 
     companion object {
-        private const val MAX_TRANSFER = 16 * 1024 // Android 8 may truncate larger USB transfers.
+        private const val WRITE_CHUNK = 16 * 1024
+        // Android P+ accepts larger requests. Reduce JNI/USB read calls at 24–40 Mbps.
+        private val readChunkSize = if (Build.VERSION.SDK_INT >= 28) 64 * 1024 else 16 * 1024
         private const val TIMEOUT_MS = 1000
         private const val WRITE_TIMEOUT_MS = 5000
 
