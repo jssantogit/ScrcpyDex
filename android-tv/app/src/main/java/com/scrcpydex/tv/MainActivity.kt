@@ -13,6 +13,11 @@ import android.os.Bundle
 import android.view.SurfaceView
 import android.view.SurfaceHolder
 import android.view.View
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.hardware.input.InputManager
+import com.scrcpydex.tv.input.GamepadInput
+import kotlinx.coroutines.channels.Channel
 import com.scrcpydex.tv.session.DexSession
 import com.scrcpydex.tv.protocol.StreamProfile
 import android.widget.Button
@@ -38,6 +43,14 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var preview: SurfaceView
     private lateinit var stopButton: Button
+    private var gamepad: GamepadInput? = null
+    private var controls: Channel<ByteArray>? = null
+    private val inputs by lazy { getSystemService(INPUT_SERVICE) as InputManager }
+    private val inputListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = Unit
+        override fun onInputDeviceChanged(deviceId: Int) { gamepad?.remove(deviceId) }
+        override fun onInputDeviceRemoved(deviceId: Int) { gamepad?.remove(deviceId) }
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -122,6 +135,7 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             registerReceiver(receiver, filter)
         }
+        inputs.registerInputDeviceListener(inputListener, null)
         refresh()
     }
 
@@ -172,7 +186,12 @@ class MainActivity : Activity() {
     private fun startProbe(device: UsbDevice) {
         if (job?.isActive == true || !manager.hasPermission(device)) return
         active = device.deviceName
-        if (streamRequested) { preview.visibility = View.VISIBLE; stopButton.visibility = View.VISIBLE }
+        val controlQueue = Channel<ByteArray>(64)
+        if (streamRequested) {
+            controls = controlQueue
+            preview.visibility = View.VISIBLE
+            stopButton.visibility = View.VISIBLE
+        }
         show("Conectando ADB. Aceite a autorização RSA no Galaxy quando aparecer.")
         job = scope.launch {
             var stage = "autorização ADB"
@@ -198,8 +217,17 @@ class MainActivity : Activity() {
                                     }
                                 }
                                 DexSession(client, assets).run(preview.holder.surface,
-                                    StreamProfile(audio = true)) { message ->
-                                    scope.launch { show(message) }
+                                    StreamProfile(audio = true, control = true), controlQueue) { message ->
+                                    scope.launch {
+                                        if (controls === controlQueue && message == "DeX conectado" && gamepad == null) {
+                                            gamepad = GamepadInput { bytes ->
+                                                val ok = controlQueue.trySend(bytes).isSuccess
+                                                if (!ok) job?.cancel()
+                                                ok
+                                            }
+                                        }
+                                        if (controls === controlQueue) show(message)
+                                    }
                                 }
                             }
                             properties
@@ -218,6 +246,9 @@ class MainActivity : Activity() {
                 show("Falha em " + stage + ": " + e.javaClass.simpleName +
                     ". Confira cabo, depuração USB e autorização.")
             } finally {
+                gamepad = null
+                controls = null
+                controlQueue.cancel()
                 active = null
                 job = null
                 streamRequested = false
@@ -229,8 +260,25 @@ class MainActivity : Activity() {
         refresh()
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        gamepad?.key(event) == true || super.dispatchKeyEvent(event)
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        gamepad?.motion(event) == true || super.dispatchGenericMotionEvent(event)
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) gamepad?.releaseAll()
+    }
+
+    override fun onStop() {
+        if (streamRequested) job?.cancel()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         destroyed = true
+        inputs.unregisterInputDeviceListener(inputListener)
         unregisterReceiver(receiver)
         scope.cancel()
         super.onDestroy()

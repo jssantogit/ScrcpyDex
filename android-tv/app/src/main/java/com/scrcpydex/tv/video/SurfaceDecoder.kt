@@ -19,6 +19,8 @@ internal class SurfaceDecoder(private val surface: Surface) : Closeable {
     private var codec: MediaCodec? = null
     private val info = MediaCodec.BufferInfo()
     private var started = false
+    var renderedFrames: Long = 0
+        private set
 
     fun configure(type: VideoCodec, session: StreamHeader.Session) {
         close()
@@ -79,7 +81,7 @@ internal class SurfaceDecoder(private val surface: Surface) : Closeable {
                 else -> if (index >= 0) {
                     val render = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
                     active.releaseOutputBuffer(index, render)
-                    if (render) rendered++
+                    if (render) { rendered++; renderedFrames++ }
                 }
             }
         }

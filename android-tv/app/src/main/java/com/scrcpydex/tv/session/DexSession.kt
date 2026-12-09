@@ -14,16 +14,20 @@ import java.security.SecureRandom
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.selects.onTimeout
+import java.nio.ByteBuffer
 
 /** Owns one remote session. The caller owns and closes the authenticated ADB client. */
 internal class DexSession(private val client: AdbClient, private val assets: AssetManager) {
     private data class Frame(val header: StreamHeader, val payload: ByteArray? = null)
 
-    suspend fun run(surface: Surface, profile: StreamProfile, onStatus: (String) -> Unit) = coroutineScope {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    suspend fun run(surface: Surface, profile: StreamProfile, controls: Channel<ByteArray>, onStatus: (String) -> Unit) = coroutineScope {
         val activator = DexActivation(client, this)
         var process: AdbChannel? = null
         var video: AdbChannel? = null
         var audio: AdbChannel? = null
+        var control: AdbChannel? = null
         val scid = SecureRandom().nextInt(Int.MAX_VALUE - 1) + 1
         try {
             onStatus("Ativando Samsung DeX…")
@@ -42,7 +46,7 @@ internal class DexSession(private val client: AdbClient, private val assets: Ass
                 check(remote == SERVER_HASH) { "SHA-256 remoto não confere" }
             }
             val shell = withTimeout(5_000) {
-                client.open("shell:" + ServerCommand.launch(scid, id, profile.copy(control = false)))
+                client.open("shell:" + ServerCommand.launch(scid, id, profile.copy(control = true)))
             }
             process = shell
             val serverLog = launch(Dispatchers.IO) {
@@ -59,6 +63,31 @@ internal class DexSession(private val client: AdbClient, private val assets: Ass
             // Server accepts all enabled sockets before sending device/codec metadata.
             val a = if (profile.audio) withTimeout(12_000) { openSocket(scid) } else null
             audio = a
+            val c = withTimeout(12_000) { openSocket(scid) }
+            control = c
+            val controlWriter = launch(Dispatchers.IO) {
+                for (message in controls) c.write(message)
+            }
+            val controlReader = launch(Dispatchers.IO) {
+                val source = WireSource { b, o, n -> c.read(b, o, n) }
+                while (isActive) {
+                    when (val type = source.exact(1)[0].toInt() and 255) {
+                        0 -> {
+                            val size = ByteBuffer.wrap(source.exact(4)).int
+                            check(size in 0..262139)
+                            source.exact(size) // Clipboard intentionally not exposed in this client.
+                        }
+                        1 -> source.exact(8)
+                        2 -> {
+                            val meta = ByteBuffer.wrap(source.exact(4))
+                            meta.short
+                            val size = meta.short.toInt() and 65535
+                            source.exact(size) // Output reports (rumble/LED) are not implemented yet.
+                        }
+                        else -> throw IOException("Unsupported device message " + type)
+                    }
+                }
+            }
             val source = WireSource { b, o, n -> v.read(b, o, n) }
             val codec = withTimeout(12_000) {
                 StreamProtocol.firstSocket(source)
@@ -88,7 +117,10 @@ internal class DexSession(private val client: AdbClient, private val assets: Ass
                     var configured = false
                     var rendered = false
                     while (isActive) {
-                        val frame = withTimeoutOrNull(10) { frames.receiveCatching().getOrThrow() }
+                        val frame = select<Frame?> {
+                            frames.onReceiveCatching { it.getOrThrow() }
+                            onTimeout(10) { null }
+                        }
                         if (frame != null) {
                             when (val header = frame.header) {
                                 is StreamHeader.Session -> {
@@ -102,19 +134,23 @@ internal class DexSession(private val client: AdbClient, private val assets: Ass
                                 }
                             }
                         }
-                        if (configured && decoder.drain() > 0 && !rendered) {
+                        if (configured) decoder.drain()
+                        if (configured && decoder.renderedFrames > 0 && !rendered) {
                             rendered = true
                             onStatus("DeX conectado")
                         }
                     }
                 }
             }
+            controlWriter.cancelAndJoin()
+            controlReader.cancelAndJoin()
             receive.cancelAndJoin()
             audioJob?.cancelAndJoin()
             watchActivator.cancelAndJoin()
             serverLog.cancelAndJoin()
         } finally {
             // Close streams first to unblock their workers and terminate the owned server.
+            runCatching { control?.close() }
             runCatching { audio?.close() }
             runCatching { video?.close() }
             runCatching { process?.close() }
