@@ -22,3 +22,11 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
 }
+
+val stageDexHelper by tasks.registering(Copy::class) {
+    from(rootProject.file("../server/scrcpydex-server.jar"))
+    into(layout.buildDirectory.dir("generated/dexAssets"))
+    doFirst { check(rootProject.file("../server/scrcpydex-server.jar").isFile) }
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/dexAssets"))
+tasks.named("preBuild").configure { dependsOn(stageDexHelper) }

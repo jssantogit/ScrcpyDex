@@ -1,0 +1,91 @@
+package com.scrcpydex.tv.dex
+
+import ernest.ascrcpy.adb.AdbClient
+import ernest.ascrcpy.adb.AdbChannel
+import java.io.Closeable
+import java.io.InputStream
+import java.io.IOException
+import kotlinx.coroutines.*
+
+/** Recognizes the exact success token emitted by the shared helper, not generic Desktop displays. */
+internal object DexMarker {
+    private val pattern = Regex("^DEX_ACTIVATED_DISPLAY_ID=([0-9]+)$")
+    fun id(line: String): Int? = pattern.matchEntire(line.trim())?.groupValues?.get(1)
+        ?.toIntOrNull()?.takeIf { it > 0 }
+}
+
+/** Caller must have an exclusive DeX session on the target. No broad pkill or global disconnect. */
+internal class DexActivation(private val client: AdbClient, private val scope: CoroutineScope) : Closeable {
+    companion object {
+        const val PATH = "/data/local/tmp/scrcpydex-tv-activator.jar"
+        private const val MAX_LINE = 8192
+    }
+    private var shell: AdbChannel? = null
+    private var reader: Job? = null
+    private val ready = CompletableDeferred<Int>()
+    private var started = false
+    val ended = CompletableDeferred<Unit>()
+
+    suspend fun start(helper: InputStream): Int {
+        check(!started)
+        started = true
+        try {
+            // The shared helper checks existing displays itself, so refuse to start over an active
+            // ScrcpyDeX display. This guard is best effort; callers must avoid concurrent hosts.
+            val displays = client.shell("dumpsys display").text()
+            check(displays.isNotBlank() && !displays.contains("ScrcpyDeX", ignoreCase = true)) {
+                "Existing ScrcpyDeX display or unavailable display inventory"
+            }
+            client.push(helper, PATH)
+            val channel = client.open("shell:CLASSPATH=" + PATH +
+                " app_process /data/local/tmp com.scrcpydex.server.Server activate")
+            shell = channel
+            reader = scope.launch(Dispatchers.IO) {
+                try {
+                    val buffer = ByteArray(2048)
+                    val line = StringBuilder()
+                    while (isActive) {
+                        val count = channel.read(buffer)
+                        if (count < 0) break
+                        if (count !in 1..buffer.size) throw IOException("Invalid activator read")
+                        for (i in 0 until count) {
+                            val c = (buffer[i].toInt() and 255).toChar()
+                            if (c == '\n') {
+                                DexMarker.id(line.toString())?.let { ready.complete(it) }
+                                line.setLength(0)
+                            } else {
+                                if (line.length >= MAX_LINE) throw IOException("Activator line too long")
+                                line.append(c)
+                            }
+                        }
+                    }
+                    if (!ready.isCompleted) ready.completeExceptionally(IOException("Activator exited before DeX ready"))
+                } catch (e: CancellationException) {
+                    ready.cancel(e)
+                    throw e
+                } catch (e: Exception) {
+                    ready.completeExceptionally(e)
+                } finally {
+                    ended.complete(Unit)
+                }
+            }
+            return withTimeout(25_000) { ready.await() }.also {
+                check(!ended.isCompleted) { "Activator exited after announcing display" }
+            }
+        } catch (e: Throwable) {
+            close()
+            throw e
+        }
+    }
+
+    override fun close() {
+        // Closing the owned shell terminates the helper; its shutdown hook handles Samsung cleanup.
+        // Verify physical teardown before production, as shell closure is not proof of remote exit.
+        shell?.close()
+        shell = null
+        reader?.cancel()
+        reader = null
+        ready.cancel()
+        ended.complete(Unit)
+    }
+}
