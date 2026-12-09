@@ -16,7 +16,7 @@ internal object DexMarker {
 }
 
 /** Caller must have an exclusive DeX session on the target. No broad pkill or global disconnect. */
-internal class DexActivation(private val client: AdbClient, private val scope: CoroutineScope) : Closeable {
+internal class DexActivation(private val client: AdbClient, private val scope: CoroutineScope, private val store: RecoveryStore) : Closeable {
     companion object {
         const val PATH = "/data/local/tmp/scrcpydex-tv-activator.jar"
         private const val MAX_LINE = 8192
@@ -33,6 +33,7 @@ internal class DexActivation(private val client: AdbClient, private val scope: C
         check(!started)
         started = true
         try {
+            store.recover(client)
             // The shared helper checks existing displays itself, so refuse to start over an active
             // ScrcpyDeX display. This guard is best effort; callers must avoid concurrent hosts.
             val displays = client.shell("dumpsys display").text()
@@ -53,7 +54,12 @@ internal class DexActivation(private val client: AdbClient, private val scope: C
                         for (i in 0 until count) {
                             val c = (buffer[i].toInt() and 255).toChar()
                             if (c == '\n') {
-                                OwnedProcess.pid(line.toString())?.let { if (processId == null) processId = it }
+                                OwnedProcess.pid(line.toString())?.let { pid ->
+                                    if (processId == null) {
+                                        processId = pid
+                                        store.remember(OwnedRecord(processName,pid))
+                                    }
+                                }
                                 DexMarker.id(line.toString())?.let { ready.complete(it) }
                                 line.setLength(0)
                             } else {
@@ -73,7 +79,7 @@ internal class DexActivation(private val client: AdbClient, private val scope: C
                 }
             }
             return withTimeout(25_000) { ready.await() }.also {
-                check(!ended.isCompleted) { "Activator exited after announcing display" }
+                check(!ended.isCompleted && processId != null) { "Activator exited or PID unavailable" }
             }
         } catch (e: Throwable) {
             stop()
@@ -87,8 +93,8 @@ internal class DexActivation(private val client: AdbClient, private val scope: C
         try {
             val pid = processId
             if (pid != null) withContext(NonCancellable) {
-                withTimeoutOrNull(3000) {
-                    runCatching { client.shell(OwnedProcess.stop(processName,pid)) }
+                withTimeoutOrNull(4000) {
+                    runCatching { store.finish(client,OwnedRecord(processName,pid)) }
                 }
             }
         } finally {

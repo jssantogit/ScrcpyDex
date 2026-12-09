@@ -15,7 +15,7 @@ import kotlinx.coroutines.delay
 
 /** scrcpy raw audio is stereo signed 16-bit little-endian PCM at 48 kHz. */
 internal object RawAudio {
-    suspend fun play(source: WireSource) {
+    suspend fun play(source: WireSource, onBytes: (Int) -> Unit) {
         val codec = ByteBuffer.wrap(source.exact(4)).int
         if (codec == 0) return // Server explicitly disabled audio.
         if (codec != 0x00726177) throw IOException("Unsupported audio codec: " + codec)
@@ -38,6 +38,7 @@ internal object RawAudio {
                 val header = StreamProtocol.readHeader(source, false) as StreamHeader.Media
                 val data = source.exact(header.size)
                 if (header.config) continue
+                onBytes(data.size)
                 if (data.size % 4 != 0) throw IOException("Misaligned PCM frame")
                 var offset = 0
                 while (offset < data.size) {

@@ -1,6 +1,7 @@
 package com.scrcpydex.tv.session
 
-import android.content.res.AssetManager
+import android.content.Context
+import com.scrcpydex.tv.dex.RecoveryStore
 import android.view.Surface
 import com.scrcpydex.tv.dex.DexActivation
 import com.scrcpydex.tv.protocol.*
@@ -18,16 +19,19 @@ import kotlinx.coroutines.selects.onTimeout
 import java.nio.ByteBuffer
 
 /** Owns one remote session. The caller owns and closes the authenticated ADB client. */
-internal class DexSession(private val client: AdbClient, private val assets: AssetManager) {
+internal class DexSession(private val client: AdbClient, private val context: Context) {
+    private val assets = context.assets
     private data class Frame(val header: StreamHeader, val payload: ByteArray? = null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    suspend fun run(surface: Surface, profile: StreamProfile, controls: Channel<ByteArray>, onGeometry: (Int, Int) -> Unit, onStatus: (String) -> Unit) = coroutineScope {
-        val activator = DexActivation(client, this)
+    suspend fun run(surface: Surface, profile: StreamProfile, controls: Channel<ByteArray>, onGeometry: (Int, Int) -> Unit, onMetrics: (StreamStats) -> Unit, onStatus: (String) -> Unit) = coroutineScope {
+        val store = withTimeout(5000) { RecoveryStore.forDevice(context,client) }
+        val activator = DexActivation(client, this, store)
         var process: AdbChannel? = null
         var video: AdbChannel? = null
         var audio: AdbChannel? = null
         var control: AdbChannel? = null
+        val metrics = SessionMetrics()
         val scid = SecureRandom().nextInt(Int.MAX_VALUE - 1) + 1
         try {
             onStatus("Ativando Samsung DeX…")
@@ -95,7 +99,7 @@ internal class DexSession(private val client: AdbClient, private val assets: Ass
             }
             val audioJob = a?.let { channel ->
                 launch(Dispatchers.IO) {
-                    RawAudio.play(WireSource { b, o, n -> channel.read(b, o, n) })
+                    RawAudio.play(WireSource { b, o, n -> channel.read(b, o, n) }) { size -> metrics.audioBytes(size) }
                 }
             }
             val frames = Channel<Frame>(1)
@@ -104,6 +108,7 @@ internal class DexSession(private val client: AdbClient, private val assets: Ass
                     while (isActive) {
                         val header = StreamProtocol.readHeader(source, true)
                         val payload = (header as? StreamHeader.Media)?.let { source.exact(it.size) }
+                        if (payload != null) metrics.videoBytes(payload.size)
                         frames.send(Frame(header, payload))
                     }
                 } finally {
@@ -116,6 +121,8 @@ internal class DexSession(private val client: AdbClient, private val assets: Ass
                 SurfaceDecoder(surface).use { decoder ->
                     var configured = false
                     var rendered = false
+                    var firstFrameDeadline = System.nanoTime() + 15_000_000_000L
+                    var previousRendered = 0L
                     while (isActive) {
                         val frame = select<Frame?> {
                             frames.onReceiveCatching { it.getOrThrow() }
@@ -125,6 +132,8 @@ internal class DexSession(private val client: AdbClient, private val assets: Ass
                             when (val header = frame.header) {
                                 is StreamHeader.Session -> {
                                     decoder.configure(codec, header)
+                                    previousRendered = 0L
+                                    firstFrameDeadline = System.nanoTime() + 15_000_000_000L
                                     onGeometry(header.width, header.height)
                                     rendered = false
                                     configured = true
@@ -136,7 +145,15 @@ internal class DexSession(private val client: AdbClient, private val assets: Ass
                                 }
                             }
                         }
-                        if (configured) decoder.drain()
+                        if (configured) {
+                            decoder.drain()
+                            val delta = decoder.renderedFrames - previousRendered
+                            if (delta > 0) metrics.frames(delta)
+                            previousRendered = decoder.renderedFrames
+                        }
+                        metrics.snapshot()?.let(onMetrics)
+                        if (!rendered && System.nanoTime() >= firstFrameDeadline)
+                            throw IOException("Nenhuma imagem DeX em 15 segundos")
                         if (configured && decoder.renderedFrames > 0 && !rendered) {
                             rendered = true
                             onStatus("DeX conectado")

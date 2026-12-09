@@ -62,6 +62,7 @@ class MainActivity : Activity() {
     private lateinit var overlay: TextView
     private var desktop: DesktopInput? = null
     private var menuOpen = false
+    private var lastMetrics = ""
     private var profileIndex = 0
     private lateinit var profileButton: Button
     private lateinit var wirelessButton: Button
@@ -204,7 +205,7 @@ class MainActivity : Activity() {
         overlay.text = message + " · Voltar: menu"
         overlay.visibility = if (message == "DeX conectado") View.GONE else View.VISIBLE
         if (message == "DeX conectado" && !menuOpen) { stopButton.visibility = View.GONE; stage.requestFocus() }
-        if (menuOpen) { overlay.text = "Enter: retomar · Voltar: encerrar"; overlay.visibility = View.VISIBLE }
+        if (menuOpen) { overlay.text = "Enter: retomar · Voltar: encerrar\n" + lastMetrics; overlay.visibility = View.VISIBLE }
     }
 
     private fun fitVideo() {
@@ -321,6 +322,7 @@ class MainActivity : Activity() {
         active = deviceName
         val profile = TvProfiles.profiles[profileIndex]
         menuOpen = false
+        lastMetrics = ""
         val controlQueue = Channel<ByteArray>(64)
         if (streamRequested) {
             controls = controlQueue
@@ -355,13 +357,20 @@ class MainActivity : Activity() {
                                         while (!preview.holder.surface.isValid) delay(50)
                                     }
                                 }
-                                DexSession(client, assets).run(preview.holder.surface,
+                                DexSession(client, applicationContext).run(preview.holder.surface,
                                     profile, controlQueue, { width,height ->
                                         scope.launch {
                                             if (controls === controlQueue) {
                                                 videoWidth = width; videoHeight = height
                                                 desktop?.geometry(width,height)
                                                 fitVideo()
+                                            }
+                                        }
+                                    }, { stats ->
+                                        scope.launch {
+                                            if (controls === controlQueue) {
+                                                lastMetrics = stats.label()
+                                                if (menuOpen) overlay.text = "Enter: retomar · Voltar: encerrar\n" + lastMetrics
                                             }
                                         }
                                     }) { message ->
