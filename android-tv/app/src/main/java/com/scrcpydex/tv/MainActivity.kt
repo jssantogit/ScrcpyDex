@@ -14,7 +14,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import ernest.ascrcpy.adb.DefaultAdbClient
+import com.scrcpydex.tv.adb.UsbAdbClient
 import ernest.ascrcpy.adb.AdbConnectionState
 import ernest.ascrcpy.adb.transport.UsbAdbTransport
 import kotlinx.coroutines.*
@@ -145,7 +145,7 @@ class MainActivity : Activity() {
             var stage = "autorização ADB"
             try {
                 val report = withContext(Dispatchers.IO) {
-                    val client = DefaultAdbClient.factory(applicationContext).create()
+                    val client = UsbAdbClient.factory(applicationContext)
                     try {
                         withTimeout(45_000) {
                             client.connectUsb(device)
